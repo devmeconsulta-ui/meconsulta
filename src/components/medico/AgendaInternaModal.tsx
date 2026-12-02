@@ -48,6 +48,8 @@ import {
   Users
 } from "lucide-react";
 import { maskPhone } from "@/lib/maskUtils";
+import { useAuth } from "@/contexts/AuthContext";
+import { allocateExamAmounts } from "@/lib/examBooking";
 
 interface UsuarioClinica {
   id: string;
@@ -122,6 +124,9 @@ export function AgendaInternaModal({
   clinicaId,
   onSuccess,
 }: AgendaInternaModalProps) {
+  const { currentUser } = useAuth();
+  const usuarioConectado = usuariosClinica.find(usuario => usuario.id === currentUser?.id);
+  const usuarioClinicaPadrao = usuarioConectado?.id || "";
   const isManualBooking = slotId.startsWith('manual-');
   
   const [loading, setLoading] = useState(false);
@@ -169,7 +174,7 @@ export function AgendaInternaModal({
     medicoSelecionado: medicoId,
     status: "agendado",
     procedimento: "consulta",
-    usuarioClinicaId: "",
+    usuarioClinicaId: usuarioClinicaPadrao,
     valor: valorConsulta,
     observacoes: "",
   });
@@ -195,11 +200,28 @@ export function AgendaInternaModal({
   const valorDesconto = formData.valor - valorFinal;
 
   const [examesTipos, setExamesTipos] = useState<{ id: string; nome: string; preparo: string | null; valor: number | null }[]>([]);
-  const [exameTipoId, setExameTipoId] = useState("");
+  const [examesSelecionados, setExamesSelecionados] = useState([{ id: "", valor: 0 }]);
+
+  useEffect(() => {
+    if (open) {
+      setFormData(prev => ({ ...prev, usuarioClinicaId: usuarioClinicaPadrao }));
+    }
+  }, [open, usuarioClinicaPadrao]);
+
+  function atualizarExames(exames: typeof examesSelecionados) {
+    setExamesSelecionados(exames);
+    setFormData(prev => ({ ...prev, valor: Math.round(exames.reduce((total, exame) => total + exame.valor, 0) * 100) / 100 }));
+  }
+
+  function alterarTipoServico(tipo: string) {
+    setFormData(prev => ({ ...prev, procedimento: tipo, valor: tipo === "exame"
+      ? examesSelecionados.reduce((total, exame) => total + exame.valor, 0)
+      : valorConsulta }));
+  }
 
   useEffect(() => {
     if (!open || !clinicaId) return;
-    setExameTipoId("");
+    setExamesSelecionados([{ id: "", valor: 0 }]);
     (supabase as any)
       .from("exames_tipos")
       .select("id, nome, preparo, valor")
@@ -471,7 +493,7 @@ export function AgendaInternaModal({
       medicoSelecionado: medicoId,
       status: "agendado",
       procedimento: "consulta",
-      usuarioClinicaId: "",
+      usuarioClinicaId: usuarioClinicaPadrao,
       valor: valorConsulta,
       observacoes: "",
     });
@@ -484,6 +506,7 @@ export function AgendaInternaModal({
     setIsRetornoElegivel(false);
     setDiasDesdeUltimaConsulta(null);
     setIsOrdemChegada(false);
+    setExamesSelecionados([{ id: "", valor: 0 }]);
   }
 
   async function handleSubmit() {
@@ -499,6 +522,18 @@ export function AgendaInternaModal({
 
     if (!formData.localSelecionado) {
       toast.error("Selecione um local de atendimento");
+      return;
+    }
+
+    if (formData.procedimento === "exame" && (
+      examesSelecionados.some(exame => !exame.id || !examesTipos.some(tipo => tipo.id === exame.id) || !Number.isFinite(exame.valor) || exame.valor < 0)
+      || new Set(examesSelecionados.map(exame => exame.id)).size !== examesSelecionados.length
+    )) {
+      toast.error("Selecione cada exame e informe valores válidos, sem repetir exames");
+      return;
+    }
+    if (!Number.isFinite(formData.valor) || formData.valor < 0 || !Number.isFinite(calcularValorFinal())) {
+      toast.error("Informe um valor válido para o agendamento");
       return;
     }
 
@@ -627,9 +662,15 @@ export function AgendaInternaModal({
         finalClinicaId = localData?.clinica_id || null;
       }
 
-      const exameSel = formData.procedimento === "exame" ? examesTipos.find((e) => e.id === exameTipoId) : undefined;
+      const examesAgendados = formData.procedimento === "exame"
+        ? examesSelecionados.map(exame => examesTipos.find(tipo => tipo.id === exame.id)!) : [];
+      const valoresExames = examesAgendados.length
+        ? allocateExamAmounts(examesSelecionados.map(exame => exame.valor), valorFinalConsulta) : [];
+      const observacoes = [formData.observacoes,
+        !formData.usuarioClinicaId && currentUser ? `Agendado por: ${currentUser.nome}` : null,
+      ].filter(Boolean).join("\n");
       // Create consultation - ALWAYS use effectiveMedicoId for consistency
-      const { error: consultaError } = await supabase.from("consultas").insert({
+      const dadosConsulta = {
         medico_id: effectiveMedicoId,
         paciente_id: pacienteId,
         data_hora: finalDataHora,
@@ -645,11 +686,19 @@ export function AgendaInternaModal({
         usuario_clinica_id: formData.usuarioClinicaId || null,
         nome_paciente_consulta: formData.nome,
         tipo_servico: formData.procedimento,
-        observacoes_paciente: formData.observacoes || null,
+        observacoes_paciente: observacoes || null,
         tipo_atendimento: formData.tipoAtendimento,
         convenio_id: formData.tipoAtendimento === "convenio" && formData.convenioId ? formData.convenioId : null,
-        exame_tipo_id: exameSel?.id || null,
-      } as any);
+        exame_tipo_id: null,
+      };
+      // One INSERT keeps the entire exam selection atomic, including its values.
+      const agendamentos = examesAgendados.length ? examesAgendados.map((exame, index) => {
+        const valor = valoresExames[index];
+        const repasse = Math.round(valor * percentualRepasse) / 100;
+        return { ...dadosConsulta, exame_tipo_id: exame.id, valor_consulta: valor,
+          valor_medico: repasse, valor_plataforma: Math.round((valor - repasse) * 100) / 100 };
+      }) : [dadosConsulta];
+      const { error: consultaError } = await supabase.from("consultas").insert(agendamentos as any);
 
       if (consultaError) {
         throw new Error("Erro ao criar consulta");
@@ -675,7 +724,11 @@ export function AgendaInternaModal({
             data_hora: finalDataHora,
             medico_nome: medicoSel?.nome || "",
             local_nome: localSel?.nome_local || "",
-            ...(exameSel ? { exame_nome: exameSel.nome, preparo: exameSel.preparo || null } : {}),
+            ...(examesAgendados.length ? {
+              exame_nome: examesAgendados.map(exame => exame.nome).join(", "),
+              preparo: examesAgendados.filter(exame => exame.preparo)
+                .map(exame => `${exame.nome}: ${exame.preparo}`).join("\n\n") || null,
+            } : {}),
           },
         }).then(res => {
           if (res.data?.success) {
@@ -684,7 +737,7 @@ export function AgendaInternaModal({
         }).catch(() => { /* silencioso */ });
       }
 
-      toast.success("Consulta agendada com sucesso!");
+      toast.success(examesAgendados.length ? `${examesAgendados.length} exame(s) agendado(s) com sucesso!` : "Consulta agendada com sucesso!");
       onOpenChange(false);
       onSuccess();
       resetForm();
@@ -749,7 +802,7 @@ export function AgendaInternaModal({
                 <button
                   key={opt.v}
                   type="button"
-                  onClick={() => setFormData({ ...formData, procedimento: opt.v })}
+                  onClick={() => alterarTipoServico(opt.v)}
                   className={cn(
                     "rounded-md py-2 text-sm font-semibold transition-colors",
                     ativo ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground hover:text-foreground"
@@ -958,7 +1011,7 @@ export function AgendaInternaModal({
                     onValueChange={(v) => setFormData({ ...formData, usuarioClinicaId: v })}
                   >
                     <SelectTrigger className="h-9 text-sm">
-                      <SelectValue placeholder="Selecione..." />
+                      <SelectValue placeholder={currentUser?.nome || "Selecione..."} />
                     </SelectTrigger>
                     <SelectContent>
                       {usuariosClinica.map((usuario) => (
@@ -979,7 +1032,7 @@ export function AgendaInternaModal({
                     onValueChange={(v) => setFormData({ ...formData, usuarioClinicaId: v })}
                   >
                     <SelectTrigger className="h-9 text-sm">
-                      <SelectValue placeholder="Selecione..." />
+                      <SelectValue placeholder={currentUser?.nome || "Selecione..."} />
                     </SelectTrigger>
                     <SelectContent>
                       {usuariosClinica.map((usuario) => (
@@ -1063,7 +1116,7 @@ export function AgendaInternaModal({
                     });
                     return;
                   }
-                  setFormData({ ...formData, procedimento: v });
+                  alterarTipoServico(v);
                 }}
               >
                 <SelectTrigger className={cn(
@@ -1096,28 +1149,40 @@ export function AgendaInternaModal({
 
           {formData.procedimento === "exame" && (
             <div className="space-y-2 rounded-lg border p-3">
-              <Label>Qual exame?</Label>
-              <Select
-                value={exameTipoId}
-                onValueChange={(v) => {
-                  setExameTipoId(v);
-                  const ex = examesTipos.find((e) => e.id === v);
-                  if (ex?.valor != null) setFormData((f) => ({ ...f, valor: Number(ex.valor) }));
-                }}
-              >
-                <SelectTrigger><SelectValue placeholder={examesTipos.length ? "Escolha o exame" : "Nenhum exame cadastrado"} /></SelectTrigger>
-                <SelectContent>
-                  {examesTipos.map((e) => (
-                    <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {examesTipos.find((e) => e.id === exameTipoId)?.preparo && (
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                  <span className="font-medium text-foreground">Preparo (vai na mensagem): </span>
-                  {examesTipos.find((e) => e.id === exameTipoId)?.preparo}
-                </p>
-              )}
+              <Label>Exames do agendamento</Label>
+              <p className="text-xs text-muted-foreground">Cada exame terá seu próprio registro no mesmo paciente e horário. O valor total soma os exames abaixo.</p>
+              {examesSelecionados.map((exame, index) => {
+                const tipo = examesTipos.find(item => item.id === exame.id);
+                return <div key={index} className="space-y-2 rounded-md border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="secondary">Exame {index + 1}</Badge>
+                    {examesSelecionados.length > 1 && <Button type="button" variant="ghost" size="sm"
+                      aria-label={`Remover exame ${index + 1}`}
+                      onClick={() => atualizarExames(examesSelecionados.filter((_, i) => i !== index))}>Remover</Button>}
+                  </div>
+                  <Select value={exame.id} onValueChange={id => {
+                    const selecionado = examesTipos.find(item => item.id === id);
+                    atualizarExames(examesSelecionados.map((item, i) => i === index
+                      ? { id, valor: Number(selecionado?.valor ?? 0) } : item));
+                  }}>
+                    <SelectTrigger aria-label={`Exame ${index + 1}`}><SelectValue placeholder={examesTipos.length ? "Escolha o exame" : "Nenhum exame cadastrado"} /></SelectTrigger>
+                    <SelectContent>{examesTipos.map(item => <SelectItem key={item.id} value={item.id}
+                      disabled={examesSelecionados.some((outro, i) => i !== index && outro.id === item.id)}>{item.nome}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Label htmlFor={`valor-exame-${index}`}>Valor do exame (R$)</Label>
+                  <Input id={`valor-exame-${index}`} type="number" min="0" step="0.01" value={exame.valor}
+                    onChange={event => atualizarExames(examesSelecionados.map((item, i) => i === index
+                      ? { ...item, valor: Number(event.target.value) } : item))} />
+                  {tipo?.preparo && <p className="text-sm text-muted-foreground whitespace-pre-wrap">
+                    <span className="font-medium text-foreground">Preparo (vai na mensagem): </span>{tipo.preparo}
+                  </p>}
+                </div>;
+              })}
+              <Button type="button" variant="outline" className="gap-2"
+                disabled={examesSelecionados.some(exame => !exame.id) || examesSelecionados.length >= examesTipos.length}
+                onClick={() => atualizarExames([...examesSelecionados, { id: "", valor: 0 }])}>
+                <Plus className="h-4 w-4" /> Adicionar outro exame
+              </Button>
             </div>
           )}
 
