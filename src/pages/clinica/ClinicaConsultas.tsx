@@ -240,6 +240,9 @@ export default function ClinicaConsultas() {
           sintomas,
           observacoes_paciente,
           tipo_atendimento,
+          tipo_servico,
+          exame_tipo_id,
+          exame:exames_tipos(nome),
           convenio_id,
           agenda_slot_id,
           medico:medicos!consultas_medico_id_fkey(nome, especialidade),
@@ -750,6 +753,12 @@ export default function ClinicaConsultas() {
                               {consulta.slot?.ordem_chegada != null && ` #${consulta.slot.ordem_chegada}`}
                             </Badge>
                           )}
+                          <Badge variant="secondary">
+                            {consulta.tipo_servico === "exame" || consulta.exame_tipo_id
+                              ? `Exame${consulta.exame?.nome ? `: ${consulta.exame.nome}` : ""}`
+                              : consulta.tipo_servico === "retorno" ? "Retorno"
+                              : consulta.tipo_servico === "procedimento" ? "Procedimento" : "Consulta"}
+                          </Badge>
                           {consulta.tipo_atendimento === "convenio" && consulta.convenio?.nome && (
                             <Badge variant="outline" className="bg-purple-500/10 text-purple-600 border-purple-200">
                               {consulta.convenio.nome}

@@ -175,6 +175,7 @@ export default function ClinicaAgenda() {
   const [listaEsperaModalOpen, setListaEsperaModalOpen] = useState(false);
   const [encaixeModalOpen, setEncaixeModalOpen] = useState(false);
   const [ordemChegadaModalOpen, setOrdemChegadaModalOpen] = useState(false);
+  const [slotParaEditar, setSlotParaEditar] = useState<Slot | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [selectedConsulta, setSelectedConsulta] = useState<any>(null);
   const [bulkDeleteDay, setBulkDeleteDay] = useState<Date | null>(null);
@@ -483,6 +484,11 @@ export default function ClinicaAgenda() {
 
   function getSlotStatus(slot: Slot) {
     const hasConsultas = slot.consultas && slot.consultas.length > 0;
+    const consultasSlot = slot.consultas || [];
+    const exameNome = [...new Set(consultasSlot.map(c => c.exameNome).filter(Boolean))].join(", ") || null;
+    const hasConsulta = consultasSlot.some(c => !c.exameNome && !c.isRetorno);
+    const pacientesSlot = new Map(consultasSlot.map(c => [c.paciente_id || c.nome_paciente_consulta || c.id,
+      c.nome_paciente_consulta || c.pacientes?.nome || "Paciente"]));
     
     // Slot disponível COM consultas = ordem de chegada (aceita mais pacientes)
     if (slot.disponivel && hasConsultas) {
@@ -490,10 +496,11 @@ export default function ClinicaAgenda() {
       return {
         status: "ordem_chegada",
         origem: consulta.origem || "interna",
-        pacienteNome: slot.consultas!.map(c => c.nome_paciente_consulta || c.pacientes?.nome || "Paciente").join(", "),
+        pacienteNome: [...pacientesSlot.values()].join(", "),
         isRetorno: false,
-        exameNome: slot.consultas!.find(c => c.exameNome)?.exameNome || null,
-        totalPacientes: slot.consultas!.length,
+        exameNome,
+        hasConsulta,
+        totalPacientes: pacientesSlot.size,
       };
     }
     
@@ -505,13 +512,14 @@ export default function ClinicaAgenda() {
           origem: consulta.origem || "online",
           pacienteNome: consulta.nome_paciente_consulta || consulta.pacientes?.nome || "Paciente",
           isRetorno: consulta.isRetorno || false,
-          exameNome: consulta.exameNome || null,
-          totalPacientes: slot.consultas?.length || 1,
+          exameNome,
+          hasConsulta,
+          totalPacientes: pacientesSlot.size,
         };
       }
-      return { status: "indisponivel", origem: null, pacienteNome: null, isRetorno: false, exameNome: null as string | null, totalPacientes: 0 };
+      return { status: "indisponivel", origem: null, pacienteNome: null, isRetorno: false, exameNome: null as string | null, hasConsulta: false, totalPacientes: 0 };
     }
-    return { status: "livre", origem: null, pacienteNome: null, isRetorno: false, exameNome: null as string | null, totalPacientes: 0 };
+    return { status: "livre", origem: null, pacienteNome: null, isRetorno: false, exameNome: null as string | null, hasConsulta: false, totalPacientes: 0 };
   }
 
   function getFilteredSlots() {
@@ -557,8 +565,13 @@ export default function ClinicaAgenda() {
       setAgendaModalOpen(true);
     } else if (slotInfo.status === "reservado" && slot.consultas && slot.consultas.length > 0) {
       // Abrir modal de edição para consultas existentes
-      handleEditConsulta(slot.consultas[0].id);
+      abrirEdicaoSlot(slot);
     }
+  }
+
+  function abrirEdicaoSlot(slot: Slot) {
+    if ((slot.consultas?.length || 0) > 1) setSlotParaEditar(slot);
+    else if (slot.consultas?.[0]) handleEditConsulta(slot.consultas[0].id);
   }
 
   async function handleEditConsulta(consultaId: string) {
@@ -891,6 +904,7 @@ export default function ClinicaAgenda() {
                     {slotInfo.pacienteNome}
                   </span>
                 </div>
+                {slotInfo.hasConsulta && <Badge variant="secondary" className="text-[10px]">Consulta</Badge>}
                 {slotInfo.exameNome && (
                   <div className="flex items-center gap-1 bg-background/30 rounded px-1">
                     <FlaskConical className="w-2.5 h-2.5" />
@@ -1177,6 +1191,7 @@ export default function ClinicaAgenda() {
                             </Badge>
                           )}
                           <span className="font-medium text-foreground">{slotInfo.pacienteNome}</span>
+                          {slotInfo.hasConsulta && <Badge variant="secondary" className="text-xs">Consulta</Badge>}
                           {slotInfo.exameNome && (
                             <Badge variant="secondary" className="text-xs gap-1">
                               <FlaskConical className="w-3 h-3" />
@@ -1214,7 +1229,7 @@ export default function ClinicaAgenda() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => handleEditConsulta(slot.consultas![0].id)}
+                          onClick={() => abrirEdicaoSlot(slot)}
                           className="gap-1 text-amber-600 hover:text-amber-700 hover:bg-amber-50 font-medium"
                         >
                           <Edit className="w-4 h-4" />
@@ -1459,6 +1474,7 @@ export default function ClinicaAgenda() {
                               </Badge>
                             )}
                             <span className="font-medium text-foreground">{slotInfo.pacienteNome}</span>
+                            {slotInfo.hasConsulta && <Badge variant="secondary" className="text-xs">Consulta</Badge>}
                             {slotInfo.exameNome && (
                               <Badge variant="secondary" className="text-xs gap-1">
                                 <FlaskConical className="w-3 h-3" />
@@ -1496,7 +1512,7 @@ export default function ClinicaAgenda() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => handleEditConsulta(slot.consultas![0].id)}
+                            onClick={() => abrirEdicaoSlot(slot)}
                             className="gap-1 text-amber-600 hover:text-amber-700 hover:bg-amber-50 font-medium"
                           >
                             <Edit className="w-4 h-4" />
@@ -1953,6 +1969,22 @@ export default function ClinicaAgenda() {
           />
         );
       })()}
+
+      <Dialog open={!!slotParaEditar} onOpenChange={open => { if (!open) setSlotParaEditar(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Selecione o atendimento para editar</DialogTitle></DialogHeader>
+          <div className="space-y-2 max-h-[60vh] overflow-y-auto">
+            {slotParaEditar?.consultas?.map(consulta => <Button key={consulta.id} variant="outline"
+              className="w-full h-auto justify-start text-left whitespace-normal gap-2"
+              onClick={() => { setSlotParaEditar(null); handleEditConsulta(consulta.id); }}>
+              <Badge variant="secondary">{consulta.exameNome ? "Exame" : consulta.isRetorno ? "Retorno" : "Consulta"}</Badge>
+              <span>{consulta.nome_paciente_consulta || consulta.pacientes?.nome || "Paciente"}
+                {consulta.exameNome && <span className="block text-xs text-muted-foreground">{consulta.exameNome}</span>}
+              </span>
+            </Button>)}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal de Edição de Consulta */}
       <EditarConsultaModal

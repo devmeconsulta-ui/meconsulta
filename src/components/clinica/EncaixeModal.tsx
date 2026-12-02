@@ -25,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { maskPhone, maskCPF } from "@/lib/maskUtils";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface EncaixeModalProps {
   open: boolean;
@@ -43,6 +44,7 @@ export function EncaixeModal({
   locais,
   onSuccess,
 }: EncaixeModalProps) {
+  const { currentUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [searchPaciente, setSearchPaciente] = useState("");
   const [pacientesBusca, setPacientesBusca] = useState<any[]>([]);
@@ -257,6 +259,8 @@ export function EncaixeModal({
         motivo_consulta: form.motivo || null,
         tipo_atendimento: "particular",
         tipo_servico: form.procedimento,
+        usuario_clinica_id: currentUser?.isClinicaUser && currentUser.clinicaId === clinicaId ? currentUser.id : null,
+        observacoes_paciente: currentUser ? `Agendado por: ${currentUser.nome}` : null,
       });
 
       if (consultaError) throw consultaError;
@@ -322,6 +326,7 @@ export function EncaixeModal({
             <UserPlus className="w-5 h-5" />
             Encaixar Paciente
           </DialogTitle>
+          {currentUser && <p className="text-sm text-muted-foreground">Agendado por: {currentUser.nome}</p>}
         </DialogHeader>
 
         <div className="space-y-4 pt-4">
