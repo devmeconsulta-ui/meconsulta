@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, FlaskConical, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, FlaskConical, Loader2, List, LayoutGrid, Search } from "lucide-react";
 
 export interface ExameTipo {
   id: string;
@@ -57,6 +57,11 @@ export default function ClinicaExames() {
   const [form, setForm] = useState<any>(vazio);
   const [medSel, setMedSel] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [visualizacao, setVisualizacao] = useState<"lista" | "grade">("lista");
+  const [busca, setBusca] = useState("");
+  const normalizar = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  const nomesMedicos = (id: string) => vinculos.filter((v) => v.exame_tipo_id === id).map((v) => medicos.find((m) => m.id === v.medico_id)?.nome).filter(Boolean).join(", ");
+  const filtrados = exames.filter((e) => normalizar(e.nome + " " + nomesMedicos(e.id)).includes(normalizar(busca.trim())));
 
   async function load() {
     if (!clinicaId) return;
@@ -122,28 +127,43 @@ export default function ClinicaExames() {
         <Button onClick={() => abrir()}><Plus className="w-4 h-4 mr-2" /> Novo exame</Button>
       </div>
 
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-sm">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <Input className="pl-9" aria-label="Buscar exame ou médico" placeholder="Buscar exame ou médico..." value={busca} onChange={(e) => setBusca(e.target.value)} />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-muted-foreground" aria-live="polite">{filtrados.length} de {exames.length} exames</span>
+          <div className="flex gap-1 rounded-lg border bg-muted/40 p-1" role="group" aria-label="Visualização dos exames">
+            <Button size="sm" variant={visualizacao === "lista" ? "default" : "ghost"} aria-pressed={visualizacao === "lista"} onClick={() => setVisualizacao("lista")}><List className="mr-2 h-4 w-4" />Lista</Button>
+            <Button size="sm" variant={visualizacao === "grade" ? "default" : "ghost"} aria-pressed={visualizacao === "grade"} onClick={() => setVisualizacao("grade")}><LayoutGrid className="mr-2 h-4 w-4" />Grade</Button>
+          </div>
+        </div>
+      </div>
+
       {loading ? (
         <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin" /></div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {exames.map((e) => {
+        <div className={visualizacao === "grade" ? "grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3" : "space-y-3"}>
+          {filtrados.length === 0 && <div className="col-span-full rounded-xl border border-dashed p-10 text-center text-muted-foreground">{busca ? "Nenhum exame encontrado. Tente outro nome de exame ou médico." : "Nenhum exame cadastrado."}</div>}
+          {filtrados.map((e) => {
             const meds = vinculos.filter((v) => v.exame_tipo_id === e.id).map((v) => medicos.find((m) => m.id === v.medico_id)?.nome).filter(Boolean);
             return (
               <Card key={e.id} className="border-l-4" style={{ borderLeftColor: e.cor }}>
-                <CardContent className="p-4 space-y-2">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold">{e.nome}</h3>
-                      <p className="text-xs text-muted-foreground">{e.duracao_min} min · R$ {Number(e.valor).toFixed(2)}</p>
+                <CardContent className={visualizacao === "grade" ? "p-4 space-y-3" : "grid items-center gap-3 p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"}>
+                  <div className="flex min-w-0 items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="font-semibold break-words">{e.nome}</h3>
+                      <p className="mt-1 text-sm text-muted-foreground">{e.duracao_min} min <span className="mx-2">·</span><span className="font-semibold text-primary">{Number(e.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span></p>
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex shrink-0 gap-1">
                       {!e.ativo && <Badge variant="secondary">Inativo</Badge>}
-                      <Button size="icon" variant="ghost" onClick={() => abrir(e)}><Pencil className="w-4 h-4" /></Button>
-                      <Button size="icon" variant="ghost" onClick={() => excluir(e)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" aria-label={`Editar ${e.nome}`} onClick={() => abrir(e)}><Pencil className="w-4 h-4" /></Button>
+                      <Button size="icon" variant="ghost" aria-label={`Excluir ${e.nome}`} onClick={() => excluir(e)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
                     </div>
                   </div>
-                  <p className="text-xs"><span className="font-medium">Médicos:</span> {meds.length ? meds.join(", ") : "nenhum vinculado"}</p>
-                  {e.preparo && <p className="text-xs bg-muted rounded p-2 whitespace-pre-line"><span className="font-medium">Preparo:</span> {e.preparo}</p>}
+                  <p className="min-w-0 break-words text-xs"><span className="font-medium">Médicos:</span> {meds.length ? meds.join(", ") : "nenhum vinculado"}</p>
+                  {e.preparo ? <details className={`rounded-lg border bg-muted/30 text-sm ${visualizacao === "lista" ? "md:col-span-2" : ""}`}><summary className="cursor-pointer px-3 py-2 font-medium text-primary">Ver preparo</summary><p className="border-t p-3 whitespace-pre-wrap break-words leading-relaxed">{e.preparo}</p></details> : <p className="text-xs text-muted-foreground">Sem preparo cadastrado</p>}
                 </CardContent>
               </Card>
             );
