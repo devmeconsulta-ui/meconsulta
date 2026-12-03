@@ -26,6 +26,7 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { maskPhone, maskCPF } from "@/lib/maskUtils";
 import { useAuth } from "@/contexts/AuthContext";
+import { findExistingPatient } from "@/lib/findExistingPatient";
 
 interface EncaixeModalProps {
   open: boolean;
@@ -204,6 +205,10 @@ export function EncaixeModal({
 
       // Create paciente if new
       let pacienteId = form.pacienteId || null;
+      if (isNewPaciente && !pacienteId) {
+        const existing = await findExistingPatient({ nome: form.pacienteNome, telefone: form.pacienteTelefone, cpf: form.pacienteCpf });
+        pacienteId = existing?.id || null;
+      }
       if (isNewPaciente && !pacienteId) {
         const { data: newPaciente, error: pacError } = await supabase
           .from("pacientes")
