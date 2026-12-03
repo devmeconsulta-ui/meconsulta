@@ -26,6 +26,8 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format, subDays, parseISO, isToday, isTomorrow, startOfDay, endOfDay, startOfMonth, endOfMonth } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { carregarPaginas, noPeriodo, separarFinanceiro, somarConsultas, type DashboardConsulta } from "@/lib/dashboardFinance";
+import { DashboardFinanceDetails } from "@/components/clinica/DashboardFinanceDetails";
 import {
   BarChart,
   Bar,
@@ -61,6 +63,8 @@ const statusLabels: Record<string, string> = {
   cancelada: "Cancelada",
   aguardando_pagamento: "Aguardando",
   aguardando_confirmacao: "Aguardando",
+  nao_compareceu: "Não compareceu",
+  atendendo: "Em atendimento",
 };
 
 const pagamentoColors: Record<string, string> = {
@@ -157,84 +161,41 @@ export default function ClinicaDashboard() {
     enabled: !!clinicaData?.id,
   });
 
-  const { data: stats, isLoading } = useQuery({
+  const { data: stats, isLoading, isError: erroIndicadores, refetch: recarregarIndicadores } = useQuery({
     queryKey: ["clinica-dashboard-stats", clinicaData?.id, dateRange, medicoFilter],
     queryFn: async () => {
       if (!clinicaData?.id) return null;
 
-      const { data: vinculos } = await supabase
+      const { data: vinculos, error: erroVinculos } = await supabase
         .from("clinicas_medicos")
         .select("medico_id")
         .eq("clinica_id", clinicaData.id)
         .eq("ativo", true);
 
+      if (erroVinculos) throw erroVinculos;
       const medicoIds = vinculos?.map((v) => v.medico_id) || [];
-      if (medicoIds.length === 0) {
-        return { 
-          medicos: 0, consultas: 0, pacientes: 0, faturamento: 0, 
-          pendente: 0, consultasHoje: 0, consultasAmanha: 0,
-          consultasPorDia: [], consultasPorStatus: [],
-          faturamentoOnline: 0, faturamentoInterno: 0,
-          concluidasPendentes: 0, concluidasPendentesQtd: 0,
-          consultasPagas: 0,
-        };
-      }
 
-      const filterMedicoIds = medicoFilter === "todos" ? medicoIds : [medicoFilter];
       const medicosCount = medicoFilter === "todos" ? medicoIds.length : 1;
 
-      // Query 1: Consultas by clinica_id directly (main source)
-      let queryByClinica = supabase
-        .from("consultas")
-        .select("id, data_hora, valor_consulta, status_pagamento, status_consulta, origem, paciente_id, medico_id, clinica_id")
-        .eq("clinica_id", clinicaData.id)
-        .gte("data_hora", dateRange.start.toISOString())
-        .lte("data_hora", dateRange.end.toISOString());
-
-      if (medicoFilter !== "todos") {
-        queryByClinica = queryByClinica.eq("medico_id", medicoFilter);
-      }
-
-      const { data: consultasByClinica } = await queryByClinica;
-
-      // Query 2: Consultas sem clinica_id mas com medico vinculado (fallback)
-      const { data: consultasByMedico } = await supabase
-        .from("consultas")
-        .select("id, data_hora, valor_consulta, status_pagamento, status_consulta, origem, paciente_id, medico_id, clinica_id")
-        .in("medico_id", filterMedicoIds)
-        .is("clinica_id", null)
-        .gte("data_hora", dateRange.start.toISOString())
-        .lte("data_hora", dateRange.end.toISOString());
-
-      // Merge sem duplicatas
-      const allConsultasMap = new Map<string, any>();
-      (consultasByClinica || []).forEach((c: any) => allConsultasMap.set(c.id, c));
-      (consultasByMedico || []).forEach((c: any) => {
-        if (!allConsultasMap.has(c.id)) allConsultasMap.set(c.id, c);
+      // Consultas pelo atendimento OU pela entrada do dinheiro, sem truncar na primeira página.
+      const campos = "id, data_hora, data_pagamento, valor_consulta, status_pagamento, status_consulta, finalizado_medico, origem, paciente_id, medico_id, clinica_id, nome_paciente_consulta, paciente:pacientes!consultas_paciente_id_fkey(nome), medico:medicos!consultas_medico_id_fkey(nome)";
+      const inicio = dateRange.start.toISOString();
+      const fim = dateRange.end.toISOString();
+      const datas = `and(data_hora.gte.${inicio},data_hora.lte.${fim}),and(data_pagamento.gte.${inicio},data_pagamento.lte.${fim})`;
+      const todasConsultas = await carregarPaginas<DashboardConsulta>((de, ate) => {
+        let query = supabase.from("consultas").select(campos).eq("clinica_id", clinicaData.id).or(datas).order("id").range(de, ate);
+        if (medicoFilter !== "todos") query = query.eq("medico_id", medicoFilter);
+        return query as unknown as PromiseLike<{ data: DashboardConsulta[] | null; error: unknown }>;
       });
-      const consultas = Array.from(allConsultasMap.values());
-
-      // === FINANCEIRO ===
-      const consultasPagas = consultas.filter((c) => c.status_pagamento === "pago");
-      const faturamentoTotal = consultasPagas.reduce((sum, c) => sum + (Number(c.valor_consulta) || 0), 0);
-
-      const faturamentoOnline = consultasPagas
-        .filter((c) => c.origem === "online")
-        .reduce((sum, c) => sum + (Number(c.valor_consulta) || 0), 0);
-
-      const faturamentoInterno = consultasPagas
-        .filter((c) => c.origem !== "online")
-        .reduce((sum, c) => sum + (Number(c.valor_consulta) || 0), 0);
-
-      const concluidasSemPgto = consultas.filter(
-        (c) => (c.status_consulta === "concluida" || c.status_consulta === "atendida_medico") && c.status_pagamento !== "pago" && c.status_pagamento !== "cancelado"
-      );
-      const concluidasPendentes = concluidasSemPgto.reduce((sum, c) => sum + (Number(c.valor_consulta) || 0), 0);
-      const concluidasPendentesQtd = concluidasSemPgto.length;
-
-      const pendente = consultas
-        .filter((c) => c.status_pagamento === "pendente" && c.status_consulta !== "cancelada")
-        .reduce((sum, c) => sum + (Number(c.valor_consulta) || 0), 0);
+      const consultas = todasConsultas.filter((c) => noPeriodo(c.data_hora, dateRange.start, dateRange.end));
+      const financeiro = separarFinanceiro(todasConsultas, dateRange.start, dateRange.end);
+      const consultasPagas = financeiro.recebidos;
+      const faturamentoTotal = somarConsultas(consultasPagas);
+      const faturamentoOnline = somarConsultas(financeiro.online);
+      const faturamentoInterno = somarConsultas(financeiro.interno);
+      const concluidasPendentes = somarConsultas(financeiro.atendidos);
+      const concluidasPendentesQtd = financeiro.atendidos.length;
+      const pendente = somarConsultas(financeiro.pendentes);
 
       const uniquePacientes = new Set(consultas.filter((c) => c.paciente_id).map((c) => c.paciente_id));
 
@@ -266,6 +227,7 @@ export default function ClinicaDashboard() {
         medicos: medicosCount,
         consultas: consultas.length,
         pacientes: uniquePacientes.size,
+        financeiro,
         faturamento: faturamentoTotal,
         faturamentoOnline,
         faturamentoInterno,
@@ -380,6 +342,8 @@ export default function ClinicaDashboard() {
     return format(date, "dd/MM");
   };
 
+  if (erroIndicadores) return <div role="alert" className="space-y-3 rounded-xl border border-destructive p-6"><h2 className="font-semibold">Não foi possível carregar os indicadores</h2><p className="text-sm text-muted-foreground">Os totais não serão exibidos para evitar apresentar valores incompletos.</p><Button onClick={() => recarregarIndicadores()}>Tentar novamente</Button></div>;
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -493,6 +457,13 @@ export default function ClinicaDashboard() {
         )}
       </div>
 
+      <div className="rounded-lg border bg-muted/30 p-4 text-sm space-y-1">
+        <p><strong>Recebido:</strong> pela data do pagamento, de {format(dateRange.start, "dd/MM/yyyy")} a {format(dateRange.end, "dd/MM/yyyy")}.</p>
+        <p><strong>Sem baixa:</strong> consultas e exames com atendimento nesse período e pagamento pendente. Atendidos + não atendidos = total sem baixa.</p>
+        <p className="text-muted-foreground">Valores brutos de consultas e exames; não representam lucro, saldo do caixa ou repasse disponível. Online/interno é a origem do agendamento.</p>
+        {!!stats?.financeiro.faltas.length && <p className="font-medium text-amber-700 dark:text-amber-400">O total sem baixa inclui {formatCurrency(somarConsultas(stats.financeiro.faltas))} em {stats.financeiro.faltas.length} falta(s). Confira antes de considerar esses valores como dívida do paciente.</p>}
+        {!!stats?.financeiro.semDataPagamento && <p className="text-amber-700">{stats.financeiro.semDataPagamento} recebimento(s) antigo(s) sem data de pagamento: usada a data do atendimento.</p>}
+      </div>
       {/* Quick Stats - Today & Tomorrow */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <Card className="bg-gradient-to-br from-blue-50 to-blue-100/50 dark:from-blue-950/30 dark:to-blue-900/20 border-blue-200 dark:border-blue-800">
@@ -523,7 +494,7 @@ export default function ClinicaDashboard() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Pago Online</p>
+                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Recebido — online</p>
                 <p className="text-2xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrency(stats?.faturamentoOnline || 0)}</p>
               </div>
               <Globe className="h-10 w-10 text-emerald-500" />
@@ -535,7 +506,7 @@ export default function ClinicaDashboard() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-cyan-700 dark:text-cyan-300">Pago Interno</p>
+                <p className="text-sm font-medium text-cyan-700 dark:text-cyan-300">Recebido — interno</p>
                 <p className="text-2xl font-bold text-cyan-900 dark:text-cyan-100">{formatCurrency(stats?.faturamentoInterno || 0)}</p>
               </div>
               <Building2 className="h-10 w-10 text-cyan-500" />
@@ -544,15 +515,15 @@ export default function ClinicaDashboard() {
         </Card>
       </div>
 
-      {/* Total Faturado, Concluídas Pendentes, Pendente e Previsão */}
+      {/* Recebimentos e pagamentos sem baixa, com bases de data explícitas. */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <Card className="bg-gradient-to-br from-green-50 to-green-100/50 dark:from-green-950/30 dark:to-green-900/20 border-green-200 dark:border-green-800">
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-green-700 dark:text-green-300">Total Faturado (Pago)</p>
+                <p className="text-sm font-medium text-green-700 dark:text-green-300">Recebido no período</p>
                 <p className="text-2xl font-bold text-green-900 dark:text-green-100">{formatCurrency(stats?.faturamento || 0)}</p>
-                <p className="text-xs text-green-600 dark:text-green-400 mt-1">{stats?.consultasPagas || 0} consulta(s) paga(s)</p>
+                <p className="text-xs text-green-600 dark:text-green-400 mt-1">{stats?.consultasPagas || 0} lançamento(s) pago(s)</p>
               </div>
               <CheckCircle className="h-10 w-10 text-green-500" />
             </div>
@@ -563,9 +534,9 @@ export default function ClinicaDashboard() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-orange-700 dark:text-orange-300">Concluídas s/ Pgto</p>
+                <p className="text-sm font-medium text-orange-700 dark:text-orange-300">Atendidos sem baixa</p>
                 <p className="text-2xl font-bold text-orange-900 dark:text-orange-100">{formatCurrency(stats?.concluidasPendentes || 0)}</p>
-                <p className="text-xs text-orange-600 dark:text-orange-400 mt-1">{stats?.concluidasPendentesQtd || 0} consulta(s) atendida(s)</p>
+                <p className="text-xs text-orange-600 dark:text-orange-400 mt-1">{stats?.concluidasPendentesQtd || 0} atendimento(s) · parte do total sem baixa</p>
               </div>
               <Clock className="h-10 w-10 text-orange-500" />
             </div>
@@ -576,9 +547,9 @@ export default function ClinicaDashboard() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Pendente</p>
+                <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Total sem baixa</p>
                 <p className="text-2xl font-bold text-amber-900 dark:text-amber-100">{formatCurrency(stats?.pendente || 0)}</p>
-                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Aguardando pagamento</p>
+                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">{stats?.financeiro.pendentes.length || 0} lançamento(s) com pagamento pendente</p>
               </div>
               <AlertCircle className="h-10 w-10 text-amber-500" />
             </div>
@@ -589,15 +560,17 @@ export default function ClinicaDashboard() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-indigo-700 dark:text-indigo-300">Previsão Total</p>
-                <p className="text-2xl font-bold text-indigo-900 dark:text-indigo-100">{formatCurrency((stats?.faturamento || 0) + (stats?.pendente || 0))}</p>
-                <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">Faturado + Pendente</p>
+                <p className="text-sm font-medium text-indigo-700 dark:text-indigo-300">Não atendidos sem baixa</p>
+                <p className="text-2xl font-bold text-indigo-900 dark:text-indigo-100">{formatCurrency(somarConsultas(stats?.financeiro.naoAtendidos || []))}</p>
+                <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">{stats?.financeiro.naoAtendidos.length || 0} agendamento(s), incluindo faltas · parte do total</p>
               </div>
               <Wallet className="h-10 w-10 text-indigo-500" />
             </div>
           </CardContent>
         </Card>
       </div>
+
+      {stats?.financeiro && <DashboardFinanceDetails financeiro={stats.financeiro} />}
 
       {/* Stats Cards */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
