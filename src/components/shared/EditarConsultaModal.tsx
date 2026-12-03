@@ -96,6 +96,7 @@ export function EditarConsultaModal({
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [procedimentos, setProcedimentos] = useState<Procedimento[]>([]);
+  const [procedimentosOriginal, setProcedimentosOriginal] = useState<Procedimento[]>([]);
   const [procedimentosRemovidos, setProcedimentosRemovidos] = useState<string[]>([]);
   const [novoProcedimento, setNovoProcedimento] = useState({ nome: "", valor: "" });
   const [medicoData, setMedicoData] = useState<any>(null);
@@ -103,6 +104,40 @@ export function EditarConsultaModal({
   const [formasPagamento, setFormasPagamento] = useState<FormaPagamento[]>([]);
   const [pagamentoDividido, setPagamentoDividido] = useState(false);
   const [medicosDisponiveis, setMedicosDisponiveis] = useState<Array<{ id: string; nome: string }>>([]);
+  const [patientProfile, setPatientProfile] = useState({ endereco: "", bairro: "", cidade: "", estado: "", data_nascimento: "" });
+  const [patientProfileOriginal, setPatientProfileOriginal] = useState(patientProfile);
+  const [patientProfileId, setPatientProfileId] = useState<string | null>(null);
+  const [patientProfileLoading, setPatientProfileLoading] = useState(false);
+  const [patientProfileError, setPatientProfileError] = useState(false);
+
+  useEffect(() => {
+    if (!open || !consulta?.id) return;
+    let cancelled = false;
+    setPatientProfileId(null);
+    setPatientProfileLoading(true);
+    setPatientProfileError(false);
+    setPatientProfile({ endereco: "", bairro: "", cidade: "", estado: "", data_nascimento: "" });
+    (async () => {
+      let patientId = consulta.paciente_id || consulta.paciente?.id || consulta.pacientes?.id;
+      if (!patientId) {
+        const { data, error } = await supabase.from("consultas").select("paciente_id").eq("id", consulta.id).single();
+        if (error) throw error;
+        patientId = data.paciente_id;
+      }
+      if (!patientId) throw new Error("Consulta sem cadastro de paciente vinculado");
+      const { data, error } = await supabase.from("pacientes")
+        .select("endereco, bairro, cidade, estado, data_nascimento").eq("id", patientId).single();
+      if (error) throw error;
+      if (cancelled) return;
+      const profile = { endereco: data.endereco || "", bairro: data.bairro || "", cidade: data.cidade || "",
+        estado: data.estado || "", data_nascimento: data.data_nascimento || "" };
+      setPatientProfile(profile);
+      setPatientProfileOriginal(profile);
+      setPatientProfileId(patientId);
+    })().catch(() => { if (!cancelled) setPatientProfileError(true); })
+      .finally(() => { if (!cancelled) setPatientProfileLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, consulta?.id, consulta?.paciente_id]);
   
   const [formData, setFormData] = useState({
     data_hora: "",
@@ -203,6 +238,7 @@ export function EditarConsultaModal({
         valor: Number(p.valor)
       }));
       setProcedimentos(procs);
+      setProcedimentosOriginal(procs);
       
       // Recalcula valor base: valor_consulta salvo - soma dos procedimentos existentes
       const somaProcedimentos = procs.reduce((sum, p) => sum + p.valor, 0);
@@ -295,8 +331,45 @@ export function EditarConsultaModal({
     }
   }, [valorTotal, pagamentoDividido]);
 
+  const savePatientProfile = async () => {
+    const changes = Object.fromEntries(Object.entries(patientProfile)
+      .filter(([key, value]) => value.trim() !== patientProfileOriginal[key as keyof typeof patientProfile].trim())
+      .map(([key, value]) => [key, value.trim() || null]));
+    if (!Object.keys(changes).length) return;
+    if (!patientProfileId || patientProfileError || patientProfileLoading) throw new Error("Aguarde o carregamento do cadastro do paciente antes de salvar o endereço.");
+    const { data, error } = await supabase.from("pacientes").update(changes).eq("id", patientProfileId).select("id").single();
+    if (error || !data) throw new Error("Não foi possível salvar os dados do paciente. Nenhum dado da consulta foi alterado.");
+    setPatientProfileOriginal({ ...patientProfile });
+  };
+
   const handleSave = async () => {
     if (!consulta?.id) return;
+    const addressChanged = JSON.stringify(patientProfile) !== JSON.stringify(patientProfileOriginal);
+    const appointmentUnchanged = formData.data_hora === format(parseISO(consulta.data_hora), "yyyy-MM-dd'T'HH:mm")
+      && formData.status_consulta === (consulta.status_consulta || "confirmada")
+      && formData.status_pagamento === (consulta.status_pagamento || "pendente")
+      && formData.motivo_consulta === (consulta.motivo_consulta || "")
+      && formData.sintomas === (consulta.sintomas || "")
+      && formData.observacoes_paciente === (consulta.observacoes_paciente || "")
+      && formData.nome_paciente_consulta === (consulta.nome_paciente_consulta || consulta.paciente?.nome || "")
+      && formData.medico_id === (consulta.medico_id || "")
+      && Math.abs(valorTotal - Number(consulta.valor_consulta || 0)) < 0.005
+      && JSON.stringify(procedimentos) === JSON.stringify(procedimentosOriginal)
+      && !procedimentosRemovidos.length
+      && JSON.stringify(formasPagamento) === JSON.stringify(Array.isArray(consulta.formas_pagamento) ? consulta.formas_pagamento : []);
+    // Updating a patient's address must not rewrite payment data or cash entries.
+    if (addressChanged && appointmentUnchanged) {
+      setLoading(true);
+      try {
+        await savePatientProfile();
+        toast({ title: "Cadastro do paciente atualizado" });
+        onSuccess?.();
+        onOpenChange(false);
+      } catch (error: any) {
+        toast({ title: "Erro ao salvar endereço", description: error.message, variant: "destructive" });
+      } finally { setLoading(false); }
+      return;
+    }
     
     // Validação de formas de pagamento para consultas marcadas como pago
     if (formData.status_pagamento === "pago") {
@@ -321,6 +394,7 @@ export function EditarConsultaModal({
     
     setLoading(true);
     try {
+      await savePatientProfile();
       // valor_consulta = valor base + procedimentos (reflete em todo sistema financeiro)
       const updateData: any = {
         data_hora: new Date(formData.data_hora).toISOString(),
@@ -580,6 +654,25 @@ export function EditarConsultaModal({
             </div>
 
             {/* Data e Hora */}
+            <div className="space-y-3 rounded-lg border p-3">
+              <Label className="font-semibold">Endereço e dados do paciente</Label>
+              <p className="text-xs text-muted-foreground">Estes dados são salvos no cadastro do paciente e ficam disponíveis nos próximos agendamentos.</p>
+              {patientProfileLoading && <p className="text-sm text-muted-foreground">Carregando cadastro...</p>}
+              {patientProfileError && <Alert variant="destructive"><AlertDescription>Não foi possível carregar o cadastro vinculado. Reabra a consulta para tentar novamente.</AlertDescription></Alert>}
+              <fieldset disabled={readOnly || patientProfileLoading || patientProfileError || !patientProfileId} className="grid grid-cols-1 sm:grid-cols-2 gap-3 disabled:opacity-60">
+                <div className="space-y-1 sm:col-span-2"><Label htmlFor="paciente-endereco">Endereço (rua, número e complemento)</Label>
+                  <Input id="paciente-endereco" value={patientProfile.endereco} onChange={e => setPatientProfile(p => ({ ...p, endereco: e.target.value }))} /></div>
+                <div className="space-y-1"><Label htmlFor="paciente-bairro">Bairro</Label>
+                  <Input id="paciente-bairro" value={patientProfile.bairro} onChange={e => setPatientProfile(p => ({ ...p, bairro: e.target.value }))} /></div>
+                <div className="space-y-1"><Label htmlFor="paciente-cidade">Cidade</Label>
+                  <Input id="paciente-cidade" value={patientProfile.cidade} onChange={e => setPatientProfile(p => ({ ...p, cidade: e.target.value }))} /></div>
+                <div className="space-y-1"><Label htmlFor="paciente-estado">UF</Label>
+                  <Input id="paciente-estado" maxLength={2} value={patientProfile.estado} onChange={e => setPatientProfile(p => ({ ...p, estado: e.target.value.toUpperCase() }))} /></div>
+                <div className="space-y-1"><Label htmlFor="paciente-nascimento">Data de nascimento</Label>
+                  <Input id="paciente-nascimento" type="date" value={patientProfile.data_nascimento} onChange={e => setPatientProfile(p => ({ ...p, data_nascimento: e.target.value }))} /></div>
+              </fieldset>
+            </div>
+
             <div className="space-y-2">
               <Label htmlFor="data_hora">Data e Hora</Label>
               <Input

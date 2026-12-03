@@ -50,6 +50,7 @@ import {
 import { maskPhone } from "@/lib/maskUtils";
 import { useAuth } from "@/contexts/AuthContext";
 import { allocateExamAmounts } from "@/lib/examBooking";
+import { findExistingPatient } from "@/lib/findExistingPatient";
 
 interface UsuarioClinica {
   id: string;
@@ -72,6 +73,7 @@ interface OmniContato {
   telefone: string;
   documento: string | null;
   email: string | null;
+  paciente_id: string | null;
 }
 
 interface LocalAtendimento {
@@ -398,7 +400,7 @@ export function AgendaInternaModal({
       const phoneQuery = term.replace(/\D/g, "");
       let contatosQuery = supabase
         .from("omni_contatos")
-        .select("id, nome, telefone, documento, email")
+        .select("id, nome, telefone, documento, email, paciente_id")
         .eq("clinica_id", clinicaId);
 
       if (phoneQuery.length >= 4) {
@@ -419,7 +421,24 @@ export function AgendaInternaModal({
     searchPacientes(value);
   }
 
-  function selectContato(contato: OmniContato) {
+  async function selectContato(contato: OmniContato) {
+    setSelectedPaciente(null);
+    setShowNewPatient(false);
+    setOmniContatos([]);
+    try {
+      if (contato.paciente_id) {
+        const { data, error } = await supabase.from("pacientes").select("id, nome, telefone, cpf").eq("id", contato.paciente_id).single();
+        if (error) throw error;
+        selectPaciente(data);
+        setOmniContatos([]);
+        return;
+      }
+      const existing = await findExistingPatient({ nome: contato.nome, telefone: contato.telefone, cpf: contato.documento });
+      if (existing) { selectPaciente(existing); setOmniContatos([]); return; }
+    } catch {
+      toast.error("Não foi possível conferir o cadastro existente. Tente novamente antes de agendar.");
+      return;
+    }
     setSelectedPaciente(null);
     setShowNewPatient(true);
     setFormData({
@@ -542,6 +561,12 @@ export function AgendaInternaModal({
     try {
       let pacienteId = selectedPaciente?.id;
 
+      if (!pacienteId) {
+        const existing = await findExistingPatient({ nome: formData.nome, telefone: formData.telefone,
+          cpf: useCpf ? formData.cpf : null, data_nascimento: formData.dataNascimento || null });
+        pacienteId = existing?.id;
+      }
+
       // Create new patient if needed
       if (!pacienteId) {
         const { data: newPaciente, error: pacienteError } = await supabase
@@ -561,7 +586,7 @@ export function AgendaInternaModal({
 
         pacienteId = newPaciente.id;
       } else {
-        const extras = dadosExtrasPaciente();
+        const extras = Object.fromEntries(Object.entries(dadosExtrasPaciente()).filter(([, value]) => value !== null));
         if (Object.values(extras).some(Boolean)) {
           await supabase.from("pacientes").update(extras as any).eq("id", pacienteId);
         }

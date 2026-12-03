@@ -228,6 +228,7 @@ export default function ClinicaConsultas() {
         .from("consultas")
         .select(`
           id,
+          paciente_id,
           data_hora,
           status_consulta,
           status_pagamento,
