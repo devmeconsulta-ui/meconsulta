@@ -1,0 +1,17 @@
+Equipe da clínica, seguem as orientações para manter o financeiro correto:
+
+1. Agendamento, atendimento e pagamento são informações diferentes. Agendar ou concluir uma consulta/exame não significa que o pagamento foi recebido.
+
+2. Registrem “Pago” somente depois de confirmar o recebimento, com o valor e a forma de pagamento corretos. Façam a baixa no momento do recebimento. Se o dinheiro entrou em outro dia e ficou sem baixa, avisem o responsável para conferir a regularização.
+
+3. “Recebido no período” mostra lançamentos pagos pela data registrada do pagamento. “Online” e “interno” indicam a origem do agendamento e são partes desse total: não devem ser somados novamente. Esses valores não representam lucro, saldo de caixa ou repasse disponível ao médico.
+
+4. “Atendidos sem baixa” são atendimentos já realizados que continuam com pagamento pendente. Confiram comprovantes e caixa antes de cobrar: pode faltar registrar um pagamento já recebido.
+
+5. “Não atendidos sem baixa” inclui agendamentos e faltas com pagamento pendente. Uma falta não comprova dívida: encaminhem para a gestão conferir se existe cobrança devida.
+
+6. “Total sem baixa” reúne os dois grupos anteriores. Não somem esse total novamente com suas partes. Ele considera a data do atendimento no período selecionado; não é uma lista de todas as dívidas antigas da clínica.
+
+7. Na versão atualizada do painel, usem “Conferir os lançamentos” para ver os pacientes, datas e valores de cada grupo. Confiram sempre o filtro de período e o médico selecionado.
+
+8. No fim do expediente, confiram os pagamentos registrados com os comprovantes e o caixa. Informem corretamente se o paciente foi atendido, faltou ou cancelou. Divergências devem ser revisadas pelo responsável, preservando o histórico; nunca marquem “Pago” apenas para retirar uma pendência da tela.
