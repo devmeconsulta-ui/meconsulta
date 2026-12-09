@@ -32,6 +32,17 @@ test('recebimento de agendamento cancelado continua visível para conferência f
   assert.equal(f.recebidos.length, 1);
   assert.equal(f.pendentes.length, 0);
 });
+test('dar baixa remove o atendimento da lista sem baixa e atualiza os recebidos', () => {
+  const pendente = consulta('baixa-popup', { status_consulta: 'concluida', valor_consulta: 140 });
+  const antes = separarFinanceiro([pendente], inicio, fim);
+  assert.deepEqual(antes.atendidos.map(c => c.id), ['baixa-popup']);
+  assert.equal(somarConsultas(antes.pendentes), 140);
+  const depois = separarFinanceiro([{ ...pendente, status_pagamento: 'pago', data_pagamento: '2026-12-09T17:51:00Z' }], inicio, fim);
+  assert.equal(depois.atendidos.length, 0);
+  assert.equal(depois.pendentes.length, 0);
+  assert.deepEqual(depois.recebidos.map(c => c.id), ['baixa-popup']);
+  assert.equal(somarConsultas(depois.recebidos), 140);
+});
 test('origens e centavos reconciliam com o recebido total', () => {
   const f = separarFinanceiro([consulta('1', { valor_consulta: 0.1, status_pagamento: 'pago', origem: 'online' }), consulta('2', { valor_consulta: 0.2, status_pagamento: 'pago', origem: null })], inicio, fim);
   assert.equal(somarConsultas(f.recebidos), 0.3);
