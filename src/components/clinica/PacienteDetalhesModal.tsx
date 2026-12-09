@@ -79,7 +79,7 @@ export function PacienteDetalhesModal({
           status_pagamento,
           valor_consulta,
           motivo_consulta,
-          medico:medicos(nome, especialidade)
+          medico:medicos!consultas_medico_id_fkey(nome, especialidade)
         `)
         .eq("paciente_id", paciente.id)
         .order("data_hora", { ascending: false });
@@ -367,7 +367,7 @@ export function PacienteDetalhesModal({
 
           <TabsContent value="historico" className="flex-1 overflow-hidden mt-4">
             <ScrollArea className="h-[300px] pr-4">
-              {consultas?.length === 0 ? (
+              {!consultas || consultas.length === 0 ? (
                 <div className="text-center py-8 text-muted-foreground">
                   <Stethoscope className="h-10 w-10 mx-auto mb-2 opacity-50" />
                   <p>Nenhuma consulta encontrada.</p>
@@ -403,7 +403,7 @@ export function PacienteDetalhesModal({
                             {statusLabels[consulta.status_consulta] || consulta.status_consulta}
                           </Badge>
                           <span className="text-sm font-medium">
-                            R$ {consulta.valor_consulta?.toFixed(2)}
+                            R$ {Number(consulta.valor_consulta ?? 0).toFixed(2)}
                           </span>
                         </div>
                       </div>
