@@ -90,3 +90,36 @@ test('identical source author IDs from different batches never change attributio
  assert.equal(response.status,200);
  assert.equal((await response.json()).events[0].autor,'Autor correto');
 });
+
+const doctor='32345678-1234-4234-8234-123456789abc',visit='42345678-1234-4234-8234-123456789abc';
+const physician=async()=>({clinicaId:null,medicoId:doctor,source:'usuarios'});
+function doctorDb({consultation=true,linked=true}={}) {
+ return database(t=>({data:t==='consultas'?(consultation?{paciente_id:group,clinica_id:clinic}:null):t==='clinicas_medicos'?(linked?{id:'link'}:null):t==='importacao_legado_lotes'?[{id:batch}]:t==='importacao_legado_pacientes'?[{grupo_id:group,origem_id:'1'}]:[],count:0,error:null}));
+}
+test('physician reads patient history only through own consultation and active clinic link',async()=>{
+ const db=doctorDb();
+ const response=await createLegacyHandler(db,physician)(request({action:'events',patientId:group,consultaId:visit,clinicaId:'foreign'}));
+ assert.equal(response.status,200);
+ assert.ok(db.calls.some(c=>c.table==='consultas'&&c.method==='eq'&&c.args[0]==='medico_id'&&c.args[1]===doctor));
+ assert.ok(db.calls.some(c=>c.table==='consultas'&&c.method==='eq'&&c.args[0]==='paciente_id'&&c.args[1]===group));
+ assert.ok(db.calls.some(c=>c.table==='importacao_legado_lotes'&&c.method==='eq'&&c.args[0]==='clinica_id'&&c.args[1]===clinic));
+ assert.ok(!db.calls.find(c=>c.table==='importacao_legado_registros'&&c.method==='in'&&c.args[0]==='tabela').args[1].includes('contas_receber'));
+});
+test('physician cannot browse registry or supply a group without a consultation',async()=>{
+ for(const body of [{action:'patients'},{action:'events',groupId:group},{action:'events',patientId:group}]) {
+  const db=doctorDb();
+  assert.equal((await createLegacyHandler(db,physician)(request(body))).status,403);
+  assert.equal(db.calls.length,0);
+ }
+});
+test('foreign consultation and inactive doctor link cannot expose history',async()=>{
+ for(const options of [{consultation:false},{linked:false}]) {
+  const db=doctorDb(options);
+  assert.equal((await createLegacyHandler(db,physician)(request({action:'events',patientId:group,consultaId:visit}))).status,403);
+  assert.ok(!db.calls.some(c=>c.table==='importacao_legado_registros'));
+ }
+});
+test('physician cannot open financial document through clinical history',async()=>{
+ const response=await createLegacyHandler(doctorDb(),physician)(request({action:'detail',patientId:group,consultaId:visit,loteId:batch,table:'contas_receber',sourceId:'1'}));
+ assert.equal(response.status,400);
+});

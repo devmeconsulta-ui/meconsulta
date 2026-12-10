@@ -33,6 +33,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import PrescricoesTab from "./PrescricoesTab";
 import ProntuarioImagensTab from "./ProntuarioImagensTab";
+import { LegacyPatientHistory } from "@/components/clinica/LegacyPatientHistory";
 
 interface Consulta {
   id: string;
@@ -769,7 +770,7 @@ export default function ConsultaDetalhesModal({
               ) : prontuarios.length === 0 ? (
                 <div className="text-center py-12">
                   <FileText className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-                  <p className="text-muted-foreground">Nenhum prontuário registrado para este paciente</p>
+                  <p className="text-muted-foreground">Nenhum prontuário novo registrado para este paciente. Consulte também o histórico antigo abaixo.</p>
                 </div>
               ) : (
                 <div className="grid gap-3">
@@ -815,6 +816,13 @@ export default function ConsultaDetalhesModal({
                     </Card>
                   ))}
                 </div>
+              )}
+              {pacienteId && !consulta.dependente && (
+                <section className="space-y-3 border-t pt-4" aria-label="Histórico antigo do paciente">
+                  <h3 className="font-semibold">Histórico antigo do paciente</h3>
+                  <p className="text-sm text-muted-foreground">Atendimentos e documentos do sistema anterior, com as datas e os autores originais.</p>
+                  <LegacyPatientHistory key={pacienteId + consulta.id} patientId={pacienteId} consultaId={consulta.id} />
+                </section>
               )}
             </TabsContent>
 

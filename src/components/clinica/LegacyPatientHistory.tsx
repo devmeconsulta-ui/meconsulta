@@ -36,9 +36,10 @@ function Details({ event, scope }: { event: LegacyEvent; scope: Record<string,st
     {emf.map((m,i)=><a key={i} className="block text-sm text-primary underline" href={m[0]} download={`imagem-original-${i+1}.emf`}>Baixar imagem original EMF (sem prévia no navegador)</a>)}
   </div>;
 }
-export function LegacyPatientHistory({ patientId,groupId }: { patientId?: string; groupId?: string }) {
+export function LegacyPatientHistory({ patientId,groupId,consultaId }: { patientId?: string; groupId?: string; consultaId?: string }) {
   const [page,setPage]=useState(0),[selected,setSelected]=useState<LegacyEvent|null>(null);
-  const scope=patientId?{patientId}:{groupId:groupId!};
+  const scope: Record<string,string>=patientId?{patientId}:{groupId:groupId!};
+  if(consultaId)scope.consultaId=consultaId;
   const {data,isLoading,error}=useQuery({queryKey:["legacy-events",scope,page],queryFn:()=>legacyRequest<{events:LegacyEvent[];count:number;profiles?:{sourceId:string;data:Record<string,unknown>}[]}>({action:"events",...scope,page})});
   if(isLoading)return <p className="py-6 text-sm">Carregando histórico importado…</p>;
   if(error)return <p role="alert" className="py-4 text-sm text-destructive">{(error as Error).message}</p>;

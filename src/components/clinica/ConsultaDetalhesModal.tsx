@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { maskPhone, maskCPF } from "@/lib/maskUtils";
 import { EditarConsultaModal } from "@/components/shared/EditarConsultaModal";
+import { LegacyPatientHistory } from "@/components/clinica/LegacyPatientHistory";
 
 interface ConsultaDetalhesModalProps {
   open: boolean;
@@ -81,7 +82,7 @@ export function ConsultaDetalhesModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Stethoscope className="h-5 w-5 text-primary" />
@@ -266,6 +267,12 @@ export function ConsultaDetalhesModal({
             </div>
           </div>
 
+          {(consulta.paciente?.id || consulta.paciente_id) && !consulta.dependente && !consulta.dependente_id && (
+            <section className="space-y-3 border-t pt-4" aria-label="Histórico antigo do paciente">
+              <h3 className="font-semibold">Histórico antigo do paciente</h3>
+              <LegacyPatientHistory key={consulta.paciente?.id || consulta.paciente_id} patientId={consulta.paciente?.id || consulta.paciente_id} />
+            </section>
+          )}
           <DialogFooter className="mt-4">
             <Button
               variant="outline"
