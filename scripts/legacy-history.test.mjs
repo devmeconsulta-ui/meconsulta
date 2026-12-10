@@ -61,7 +61,7 @@ test('a foreign patient group produces no events',async()=>{
 test('clinical employees cannot read financial archive events',async()=>{
  const db=database(t=>({data:t==='usuarios_clinica'?{permissoes:['pacientes']}:t==='importacao_legado_lotes'?[{id:batch}]:t==='importacao_legado_pacientes'?[{grupo_id:group}]:[],count:0,error:null}));
  const identity=async()=>({clinicaId:clinic,source:'usuarios_clinica',userId:'staff'});
- const response=await createLegacyHandler(db,identity)(request({action:'detail',groupId:group,table:'contas_receber',sourceId:'1'}));
+ const response=await createLegacyHandler(db,identity)(request({action:'detail',groupId:group,loteId:batch,table:'contas_receber',sourceId:'1'}));
  assert.equal(response.status,400);
  const kinds=db.calls.find(c=>c.table==='importacao_legado_registros'&&c.method==='in'&&c.args[0]==='tabela').args[1];
  assert.ok(!kinds.includes('contas_receber'));
@@ -71,4 +71,22 @@ test('clinical archive access is denied to employees without clinical permission
  const db=database(()=>({data:{permissoes:['financeiro']},error:null}));
  const response=await createLegacyHandler(db,async()=>({clinicaId:clinic,source:'usuarios_clinica',userId:'staff'}))(request({action:'patients'}));
  assert.equal(response.status,403);
+});
+test('a detail request cannot select an unpublished or foreign batch',async()=>{
+ const db=database(t=>({data:t==='importacao_legado_lotes'?[{id:batch}]:t==='importacao_legado_pacientes'?[{grupo_id:group}]:[],error:null}));
+ const response=await createLegacyHandler(db,async()=>({clinicaId:clinic,source:'usuarios'}))(request({action:'detail',groupId:group,loteId:group,table:'prontuarios_paciente',sourceId:'1'}));
+ assert.equal(response.status,400);
+});
+test('identical source author IDs from different batches never change attribution',async()=>{
+ const other='22345678-1234-4234-8234-123456789abc';
+ const db=database((t,ops)=>{
+  if(t==='importacao_legado_lotes')return{data:[{id:batch},{id:other}],error:null};
+  if(t==='importacao_legado_pacientes')return{data:[{grupo_id:group,origem_id:'1'}],error:null};
+  if(ops.some(x=>x[0]==='range'))return{data:[{lote_id:batch,tabela:'prontuarios_paciente',origem_id:'2',autor_origem_id:'7',dados:{}}],count:1,error:null};
+  if(ops.some(x=>x[0]==='in'&&x[1]==='tabela'&&x[2].includes('instituicao_usuarios')))return{data:[{lote_id:batch,tabela:'instituicao_usuarios',origem_id:'7',dados:{nome:'Autor correto'}},{lote_id:other,tabela:'instituicao_usuarios',origem_id:'7',dados:{nome:'Autor de outro lote'}}],error:null};
+  return{data:[],error:null};
+ });
+ const response=await createLegacyHandler(db,async()=>({clinicaId:clinic,source:'usuarios'}))(request({action:'events',groupId:group}));
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).events[0].autor,'Autor correto');
 });

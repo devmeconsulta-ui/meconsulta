@@ -19,7 +19,7 @@ function SafeValue({ value }: { value: unknown }) {
 }
 function Details({ event, scope }: { event: LegacyEvent; scope: Record<string,string> }) {
   const [showPrint,setShowPrint]=useState(false);
-  const {data,isLoading,error}=useQuery({queryKey:["legacy-detail",scope,event.tabela,event.origem_id],queryFn:()=>legacyRequest<{event:LegacyEvent}>({action:"detail",...scope,table:event.tabela,sourceId:event.origem_id})});
+  const {data,isLoading,error}=useQuery({queryKey:["legacy-detail",scope,event.lote_id,event.tabela,event.origem_id],queryFn:()=>legacyRequest<{event:LegacyEvent}>({action:"detail",...scope,table:event.tabela,sourceId:event.origem_id,loteId:event.lote_id})});
   if(isLoading)return <p className="py-6 text-sm">Carregando documento…</p>;
   if(error)return <p role="alert" className="text-sm text-destructive">{(error as Error).message}</p>;
   const raw=data?.event.dados||{};
