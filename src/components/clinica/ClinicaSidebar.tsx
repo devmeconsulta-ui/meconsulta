@@ -59,6 +59,7 @@ const menuItems: MenuItem[] = [
   { icon: Stethoscope, label: "Médicos", path: "/clinica/medicos" },
   { icon: Calendar, label: "Consultas", path: "/clinica/consultas", permission: "consultas" },
   { icon: Users, label: "Pacientes", path: "/clinica/pacientes", permission: "pacientes" },
+  { icon: Users, label: "Histórico importado", path: "/clinica/historico-importado", permission: "pacientes" },
   { icon: MapPin, label: "Locais de Atendimento", path: "/clinica/locais", permission: "locais" },
   { icon: Calendar, label: "Agenda", path: "/clinica/agenda", permission: "agenda" },
   { icon: FlaskConical, label: "Exames", path: "/clinica/exames", permission: "agenda" },

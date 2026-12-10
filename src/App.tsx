@@ -61,6 +61,7 @@ import { ClinicaLayout } from "./components/clinica/ClinicaLayout";
 import ClinicaDashboard from "./pages/clinica/ClinicaDashboard";
 import ClinicaMedicos from "./pages/clinica/ClinicaMedicos";
 import ClinicaConsultas from "./pages/clinica/ClinicaConsultas";
+import ClinicaHistoricoImportado from "./pages/clinica/ClinicaHistoricoImportado";
 import ClinicaPacientes from "./pages/clinica/ClinicaPacientes";
 import ClinicaLocais from "./pages/clinica/ClinicaLocais";
 import ClinicaAgenda from "./pages/clinica/ClinicaAgenda";
@@ -185,6 +186,7 @@ const App = () => (
               <Route path="medicos" element={<ClinicaMedicos />} />
               <Route path="consultas" element={<ClinicaConsultas />} />
               <Route path="pacientes" element={<ClinicaPacientes />} />
+              <Route path="historico-importado" element={<ClinicaHistoricoImportado />} />
               <Route path="prontuario-fotos" element={<ProntuarioFotosPage />} />
               <Route path="locais" element={<ClinicaLocais />} />
               <Route path="agenda" element={<ClinicaAgenda />} />

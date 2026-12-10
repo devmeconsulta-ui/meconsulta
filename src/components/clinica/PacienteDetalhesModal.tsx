@@ -20,6 +20,7 @@ import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Pencil, Save, X, Phone, MapPin, CreditCard, Calendar, Clock, Stethoscope, Lock } from "lucide-react";
 import { maskPhone, maskCPF } from "@/lib/maskUtils";
+import { LegacyPatientHistory } from "@/components/clinica/LegacyPatientHistory";
 
 interface PacienteDetalhesModalProps {
   open: boolean;
@@ -230,9 +231,10 @@ export function PacienteDetalhesModal({
         </div>
 
         <Tabs defaultValue="dados" className="flex-1 overflow-hidden flex flex-col">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="dados">Dados Pessoais</TabsTrigger>
             <TabsTrigger value="historico">Histórico de Consultas</TabsTrigger>
+            <TabsTrigger value="legado">Histórico importado</TabsTrigger>
           </TabsList>
 
           <TabsContent value="dados" className="flex-1 overflow-auto mt-4">
@@ -412,6 +414,9 @@ export function PacienteDetalhesModal({
                 </div>
               )}
             </ScrollArea>
+          </TabsContent>
+          <TabsContent value="legado" className="flex-1 overflow-auto mt-4">
+            {paciente?.id && <LegacyPatientHistory key={paciente.id} patientId={paciente.id} />}
           </TabsContent>
         </Tabs>
       </DialogContent>

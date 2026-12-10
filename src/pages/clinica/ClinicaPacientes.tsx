@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
@@ -35,6 +35,7 @@ import {
 import { Label } from "@/components/ui/label";
 
 export default function ClinicaPacientes() {
+  const navigate = useNavigate();
   const { clinicaData } = useOutletContext<{ clinicaData: any }>();
   const [search, setSearch] = useState("");
   const [selectedPaciente, setSelectedPaciente] = useState<any>(null);
@@ -251,7 +252,8 @@ export default function ClinicaPacientes() {
             Pacientes que já realizaram consultas na clínica.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => navigate("/clinica/historico-importado")}>Pacientes importados</Button>
           <Button variant="outline" onClick={() => setImportModalOpen(true)}>
             <Upload className="h-4 w-4 mr-2" />
             Importar
