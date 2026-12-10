@@ -150,3 +150,9 @@ verify_jwt = false
 
 [functions.wac-webhook]
 verify_jwt = false
+
+[functions.legado-importar]
+verify_jwt = false
+
+[functions.historico-legado]
+verify_jwt = false

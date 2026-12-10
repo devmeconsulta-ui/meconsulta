@@ -1,0 +1,74 @@
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import ts from 'typescript';
+const compile=async(path,prelude='')=>{
+ let source=await fs.readFile(new URL('../'+path,import.meta.url),'utf8');
+ source=source.replace(/^import .*from .*;\r?\n/gm,'');
+ const {outputText}=ts.transpileModule(prelude+'\n'+source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
+ return import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+};
+const session=await compile('supabase/functions/_shared/photo-session.ts');
+const sessionUrl='data:text/javascript;base64,'+Buffer.from(`export const isSessionToken=${session.isSessionToken.toString()}; export const tokenDigest=${session.tokenDigest.toString()};`).toString('base64');
+const {createImportHandler}=await compile('supabase/functions/legado-importar/index.ts',`import {isSessionToken,tokenDigest} from ${JSON.stringify(sessionUrl)};`);
+const {createLegacyHandler}=await compile('supabase/functions/historico-legado/index.ts','const identityFor=async()=>{throw new Error("Use injected identity in tests");};');
+const clinic='3ed777fd-e92c-493d-ad28-1352af533146',batch='7bd29c2a-49e5-833f-bd1c-b02ce1222e35',group='12345678-1234-4234-8234-123456789abc';
+function database(resolve){
+ const calls=[];
+ return {calls,from(table){const ops=[];const q={};for(const method of ['select','eq','gt','in','ilike','order','range','upsert'])q[method]=(...args)=>{ops.push([method,...args]);calls.push({table,method,args});return q;};q.then=(ok,fail)=>Promise.resolve(resolve(table,ops)).then(ok,fail);q.maybeSingle=()=>Promise.resolve(resolve(table,ops));q.single=q.maybeSingle;return q;}};
+}
+const request=(body,token)=>new Request('https://example.test',{method:'POST',headers:token?{'x-import-token':token}:{},body:JSON.stringify(body)});
+test('bulk import rejects missing and invalid capabilities before writing',async()=>{
+ const db=database(()=>({data:null,error:null}));
+ assert.equal((await createImportHandler(db)(request({},null))).status,401);
+ assert.equal(db.calls.length,0);
+ assert.equal((await createImportHandler(db)(request({},'a'.repeat(64)))).status,401);
+ assert.ok(!db.calls.some(c=>c.method==='upsert'));
+ assert.ok(db.calls.some(c=>c.method==='eq'&&c.args[0]==='status'&&c.args[1]==='preparando'));
+ assert.ok(db.calls.some(c=>c.method==='gt'&&c.args[0]==='import_expires_at'));
+});
+test('bulk capability only writes its batch and allows no operational table',async()=>{
+ const db=database(t=>({data:t==='importacao_legado_lotes'?{id:batch}:null,error:null}));
+ const response=await createImportHandler(db)(request({action:'registros',rows:[{lote_id:'foreign',tabela:'pessoas',origem_id:'1',dados:{nome:'Teste'},sha256:'b'.repeat(64)}]},'a'.repeat(64)));
+ assert.equal(response.status,200);
+ const write=db.calls.find(c=>c.method==='upsert');
+ assert.equal(write.table,'importacao_legado_registros');
+ assert.equal(write.args[0][0].lote_id,batch);
+ assert.equal((await createImportHandler(db)(request({action:'consultas',rows:[{}]},'a'.repeat(64)))).status,400);
+ assert.ok(!db.calls.some(c=>c.table==='consultas'));
+});
+test('read access requires a validated clinic identity',async()=>{
+ const db=database(()=>({data:[],error:null}));
+ const response=await createLegacyHandler(db,async()=>({clinicaId:null}))(request({action:'patients'}));
+ assert.equal(response.status,403);
+ assert.equal(db.calls.length,0);
+});
+test('patient searches use the server clinic and only published batches',async()=>{
+ const db=database(t=>({data:t==='importacao_legado_lotes'?[{id:batch}]:[],count:0,error:null}));
+ const response=await createLegacyHandler(db,async()=>({clinicaId:clinic,source:'usuarios'}))(request({action:'patients',clinicaId:'foreign',search:'ÁLVARO'}));
+ assert.equal(response.status,200);
+ assert.ok(db.calls.some(c=>c.table==='importacao_legado_lotes'&&c.method==='eq'&&c.args[0]==='clinica_id'&&c.args[1]===clinic));
+ assert.ok(db.calls.some(c=>c.method==='eq'&&c.args[0]==='status'&&c.args[1]==='publicado'));
+ assert.ok(db.calls.some(c=>c.method==='ilike'&&c.args[1]==='%alvaro%'));
+});
+test('a foreign patient group produces no events',async()=>{
+ const db=database(t=>({data:t==='importacao_legado_lotes'?[{id:batch}]:[],error:null}));
+ const response=await createLegacyHandler(db,async()=>({clinicaId:clinic,source:'usuarios'}))(request({action:'events',groupId:group}));
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).count,0);
+ assert.ok(!db.calls.some(c=>c.table==='importacao_legado_registros'));
+});
+test('clinical employees cannot read financial archive events',async()=>{
+ const db=database(t=>({data:t==='usuarios_clinica'?{permissoes:['pacientes']}:t==='importacao_legado_lotes'?[{id:batch}]:t==='importacao_legado_pacientes'?[{grupo_id:group}]:[],count:0,error:null}));
+ const identity=async()=>({clinicaId:clinic,source:'usuarios_clinica',userId:'staff'});
+ const response=await createLegacyHandler(db,identity)(request({action:'detail',groupId:group,table:'contas_receber',sourceId:'1'}));
+ assert.equal(response.status,400);
+ const kinds=db.calls.find(c=>c.table==='importacao_legado_registros'&&c.method==='in'&&c.args[0]==='tabela').args[1];
+ assert.ok(!kinds.includes('contas_receber'));
+ assert.ok(!kinds.includes('contas_pagar'));
+});
+test('clinical archive access is denied to employees without clinical permission',async()=>{
+ const db=database(()=>({data:{permissoes:['financeiro']},error:null}));
+ const response=await createLegacyHandler(db,async()=>({clinicaId:clinic,source:'usuarios_clinica',userId:'staff'}))(request({action:'patients'}));
+ assert.equal(response.status,403);
+});

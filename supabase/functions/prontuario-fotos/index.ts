@@ -15,7 +15,7 @@ class HttpError extends Error {
 }
 function check(error: unknown) { if (error) throw new Error("Database/storage operation failed"); }
 
-async function identityFor(db: SupabaseClient, token: string): Promise<PhotoIdentity> {
+export async function identityFor(db: SupabaseClient, token: string): Promise<PhotoIdentity> {
   if (!isSessionToken(token)) throw new HttpError(401, "Entre novamente para acessar as fotos do prontuário.");
   const { data: session, error } = await db.from("prontuario_foto_sessoes").select("usuario_id, origem, senha_fingerprint, expires_at")
     .eq("token_hash", await tokenDigest(token)).gt("expires_at", new Date().toISOString()).maybeSingle();
