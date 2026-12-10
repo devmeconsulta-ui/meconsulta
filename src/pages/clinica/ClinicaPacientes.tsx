@@ -33,6 +33,8 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Label } from "@/components/ui/label";
+import { carregarPaginas } from "@/lib/dashboardFinance";
+import { mergeOperationalPatients } from "@/lib/clinicPatientDirectory";
 
 export default function ClinicaPacientes() {
   const navigate = useNavigate();
@@ -70,23 +72,13 @@ export default function ClinicaPacientes() {
     enabled: !!clinicaData?.id,
   });
 
-  const { data: pacientes, isLoading, refetch } = useQuery({
+  const { data: pacientes, isLoading, refetch, error: pacientesError } = useQuery({
     queryKey: ["clinica-pacientes", clinicaData?.id],
     queryFn: async () => {
       if (!clinicaData?.id) return [];
 
-      // First, get doctors linked to this clinic
-      const { data: vinculos } = await supabase
-        .from("clinicas_medicos")
-        .select("medico_id")
-        .eq("clinica_id", clinicaData.id)
-        .eq("ativo", true);
-
-      const mIds = vinculos?.map((v) => v.medico_id) || [];
-      if (mIds.length === 0) return [];
-
-      // Buscar consultas dos médicos vinculados à clínica com origem
-      const { data: consultas, error } = await supabase
+      // Clinic ownership, not a doctor's other affiliations, defines this list.
+      const consultas = await carregarPaginas<any>((de, ate) => supabase
         .from("consultas")
         .select(`
           paciente_id,
@@ -103,10 +95,8 @@ export default function ClinicaPacientes() {
             foto_url
           )
         `)
-        .in("medico_id", mIds)
-        .not("paciente_id", "is", null);
-
-      if (error) throw error;
+        .eq("clinica_id", clinicaData.id)
+        .not("paciente_id", "is", null).order("id").range(de,ate));
 
       // Get unique patients with consultation count and origin info
       const pacienteMap = new Map<string, { 
@@ -138,7 +128,9 @@ export default function ClinicaPacientes() {
         }
       });
 
-      return Array.from(pacienteMap.values());
+      const imported = await carregarPaginas<any>((de,ate) => (supabase as any)
+        .rpc("listar_pacientes_legado_operacionais").order("id").range(de,ate));
+      return mergeOperationalPatients(Array.from(pacienteMap.values()),imported);
     },
     enabled: !!clinicaData?.id,
   });
@@ -249,7 +241,7 @@ export default function ClinicaPacientes() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Pacientes</h1>
           <p className="text-muted-foreground">
-            Pacientes que já realizaram consultas na clínica.
+            Cadastros da clínica, incluindo pacientes importados disponíveis para agendamento.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -265,6 +257,7 @@ export default function ClinicaPacientes() {
         </div>
       </div>
 
+      {pacientesError && <div role="alert" className="rounded-lg border border-destructive p-4 text-sm text-destructive">{(pacientesError as Error).message || "Não foi possível carregar os pacientes."}</div>}
       <Card>
         <CardHeader className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-4">

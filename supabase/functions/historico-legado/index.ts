@@ -39,7 +39,7 @@ export function createLegacyHandler(db: any, identify = identityFor) {
    if(!loteIds.length) return new Response(JSON.stringify({patients:[],events:[],count:0}),{headers});
    const kinds=[...clinical,"agendamentos","agendamentos_procedimentos","pessoas_carteiras_planos_convenio",...(canFinance?financial:[])];
    if(body.action === "patients") {
-    let q=db.from("importacao_legado_pacientes").select("lote_id,origem_id,grupo_id,paciente_id,nome,cpf,telefone,nascimento,identidade_status,atendimentos,documentos",{count:"exact"}).in("lote_id",loteIds);
+    let q=db.from("importacao_legado_pacientes").select("lote_id,origem_id,grupo_id,paciente_id,nome,cpf,telefone,nascimento,identidade_status,atendimentos,documentos,motivo_ativacao_pendente",{count:"exact"}).in("lote_id",loteIds);
     const term=String(body.search || "").trim().slice(0,100).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[%_\\]/g,"");
     if(term) q=/^\d{3,}$/.test(term)?q.ilike("cpf",`%${term}%`):q.ilike("nome_busca",`%${term}%`);
     if(body.reviewOnly===true) q=q.eq("identidade_status","revisar");
