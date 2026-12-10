@@ -23,18 +23,29 @@ export function createLegacyHandler(db: any, identify = identityFor) {
   if(req.method !== "POST") return new Response("{}",{status:405,headers});
   try {
    const identity = await identify(db,req.headers.get("x-photo-session") || "");
-   if(!identity.clinicaId) return new Response("{}",{status:403,headers});
-   let canFinance = identity.source === "usuarios";
+   const raw = await req.text();if(raw.length>10000) return new Response("{}",{status:413,headers});
+   const body = JSON.parse(raw);
+   let clinicaId = identity.clinicaId;
+   if(identity.medicoId) {
+    // A physician can read only the patient and clinic of their own consultation.
+    if(!["events","detail"].includes(body.action)||!uuid.test(String(body.consultaId||""))||!uuid.test(String(body.patientId||""))) return new Response("{}",{status:403,headers});
+    const {data:consulta,error:ce}=await db.from("consultas").select("paciente_id,dependente_id,clinica_id,local:locais_atendimento(clinica_id)").eq("id",body.consultaId).eq("medico_id",identity.medicoId).eq("paciente_id",body.patientId).maybeSingle();check(ce);
+    if(!consulta||consulta.dependente_id||consulta.paciente_id!==body.patientId) return new Response("{}",{status:403,headers});
+    clinicaId=consulta.clinica_id||consulta.local?.clinica_id;
+    if(!clinicaId) return new Response("{}",{status:403,headers});
+    const {data:vinculo,error:ve}=await db.from("clinicas_medicos").select("id").eq("clinica_id",clinicaId).eq("medico_id",identity.medicoId).eq("ativo",true).maybeSingle();check(ve);
+    if(!vinculo) return new Response("{}",{status:403,headers});
+   }
+   if(!clinicaId) return new Response("{}",{status:403,headers});
+   let canFinance = identity.source === "usuarios" && !identity.medicoId;
    if(identity.source === "usuarios_clinica") {
     const {data:user,error} = await db.from("usuarios_clinica").select("permissoes").eq("id",identity.userId).single();check(error);
     const permissions = Array.isArray(user?.permissoes) ? user.permissoes : [];
     if(!permissions.some((p:string)=>["pacientes","consultas","prontuario"].includes(p))) return new Response("{}",{status:403,headers});
     canFinance = permissions.includes("financeiro");
    }
-   const raw = await req.text();if(raw.length>10000) return new Response("{}",{status:413,headers});
-   const body = JSON.parse(raw);
    const page = Number(body.page ?? 0);if(!Number.isInteger(page)||page<0||page>100000) return new Response("{}",{status:400,headers});
-   const {data:lotes,error:le} = await db.from("importacao_legado_lotes").select("id,origem,publicado_em,manifesto").eq("clinica_id",identity.clinicaId).eq("status","publicado");check(le);
+   const {data:lotes,error:le} = await db.from("importacao_legado_lotes").select("id,origem,publicado_em,manifesto").eq("clinica_id",clinicaId).eq("status","publicado");check(le);
    const loteIds=(lotes || []).map((l:any)=>l.id);
    if(!loteIds.length) return new Response(JSON.stringify({patients:[],events:[],count:0}),{headers});
    const kinds=[...clinical,"agendamentos","agendamentos_procedimentos","pessoas_carteiras_planos_convenio",...(canFinance?financial:[])];

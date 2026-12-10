@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import ProntuarioImagensTab from "@/components/medico/ProntuarioImagensTab";
+import { LegacyPatientHistory } from "@/components/clinica/LegacyPatientHistory";
 
 const PAGE_SIZE = 20;
 
@@ -73,6 +74,10 @@ export default function ProntuarioFotosPage() {
             <>
               <p className="text-sm text-muted-foreground">{format(new Date(selected.data_hora), "dd/MM/yyyy 'às' HH:mm")} · {selected.medico?.nome}. As fotos ficam disponíveis para o médico nesta consulta.</p>
               <ProntuarioImagensTab key={selected.id} consultaId={selected.id} medicoId={selected.medico_id} pacienteId={selected.paciente_id} canDelete={false} />
+              <section className="space-y-3 border-t pt-4" aria-label="Histórico antigo do paciente">
+                <h3 className="font-semibold">Histórico antigo do paciente</h3>
+                <LegacyPatientHistory key={selected.paciente_id} patientId={selected.paciente_id} />
+              </section>
             </>
           )}
         </DialogContent>
