@@ -5,6 +5,7 @@ export interface LegacyPerson {
   lote_id: string; origem_id: string; grupo_id: string; paciente_id: string | null;
   nome: string; cpf: string | null; telefone: string | null; nascimento: string | null;
   identidade_status: "vinculado" | "novo" | "revisar"; atendimentos: number; documentos: number;
+  motivo_ativacao_pendente?: string | null;
 }
 export interface LegacyEvent {
   lote_id: string; tabela: string; origem_id: string; criado_em_origem: string | null;
