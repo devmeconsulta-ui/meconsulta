@@ -156,3 +156,6 @@ verify_jwt = false
 
 [functions.historico-legado]
 verify_jwt = false
+
+[functions.medico-atendimento]
+verify_jwt = false

@@ -1,3 +1,4 @@
+import { matchesPatient } from "@/lib/medicalVisits";
 import { useState, useMemo } from "react";
 import { useOutletContext, useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -154,9 +155,7 @@ export default function ClinicaPacientes() {
   const filteredPacientes = useMemo(() => {
     return pacientes?.filter((item: any) => {
       // Text search
-      const matchesSearch =
-        item.paciente.nome?.toLowerCase().includes(search.toLowerCase()) ||
-        item.paciente.cpf?.includes(search);
+      const matchesSearch = matchesPatient(item.paciente, search);
 
       // City filter
       const matchesCidade =

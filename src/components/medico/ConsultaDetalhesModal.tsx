@@ -101,13 +101,15 @@ interface ConsultaDetalhesModalProps {
   onOpenChange: (open: boolean) => void;
   consulta: Consulta;
   onUpdate: () => void;
+  initialTab?: string;
 }
 
 export default function ConsultaDetalhesModal({ 
   open, 
   onOpenChange, 
   consulta,
-  onUpdate
+  onUpdate,
+  initialTab = "paciente"
 }: ConsultaDetalhesModalProps) {
   const { currentUser } = useAuth();
   const [historico, setHistorico] = useState<HistoricoItem[]>([]);
@@ -207,9 +209,9 @@ export default function ConsultaDetalhesModal({
 
   useEffect(() => {
     if (open) {
-      setActiveTab("paciente");
+      setActiveTab(initialTab);
     }
-  }, [open]);
+  }, [open, initialTab]);
 
   async function fetchData(silent = false) {
     if (!pacienteId || !currentUser?.medicoId) return;

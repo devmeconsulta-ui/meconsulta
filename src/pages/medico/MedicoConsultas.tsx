@@ -33,6 +33,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import ConsultaDetalhesModal from "@/components/medico/ConsultaDetalhesModal";
 import { EditarConsultaModal } from "@/components/shared/EditarConsultaModal";
+import { groupMedicalVisits, matchesPatient, serviceLabel } from "@/lib/medicalVisits";
+import { carregarPaginas } from "@/lib/dashboardFinance";
+import { AtenderAvulsoModal } from "@/components/medico/AtenderAvulsoModal";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 // Componente para mostrar tempo (restante ou de espera)
@@ -142,6 +146,10 @@ interface Consulta {
   tipo_atendimento: string | null;
   convenio_id: string | null;
   tipo_servico: string | null;
+  exame_tipo_id?: string | null;
+  exame?: { nome: string } | null;
+  clinica_id?: string | null;
+  agenda_slot_id?: string | null;
   valor_consulta: number | null;
   paciente: {
     id: string;
@@ -210,6 +218,11 @@ export default function MedicoConsultas() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [consultaToEdit, setConsultaToEdit] = useState<Consulta | null>(null);
 
+  const [avulsoOpen, setAvulsoOpen] = useState(false);
+  const [initialTab, setInitialTab] = useState("paciente");
+  const [consultationError, setConsultationError] = useState("");
+  const [serviceFilter, setServiceFilter] = useState("todos");
+
   // Calculate date range based on period filter
   const dateRange = useMemo(() => {
     const now = new Date();
@@ -254,7 +267,8 @@ export default function MedicoConsultas() {
       setLoading(true);
     }
     
-    const { data, error } = await supabase
+    let data: Consulta[] = [], error: unknown = null;
+    try { data = await carregarPaginas<any>((de, ate) => supabase
       .from("consultas")
       .select(`
         id,
@@ -273,6 +287,10 @@ export default function MedicoConsultas() {
         tipo_atendimento,
         convenio_id,
         tipo_servico,
+        exame_tipo_id,
+        exame:exames_tipos(nome),
+        clinica_id,
+        agenda_slot_id,
         valor_consulta,
         observacoes_paciente,
         paciente:pacientes!consultas_paciente_id_fkey(id, nome, cpf, data_nascimento, cidade, estado, bairro),
@@ -281,11 +299,14 @@ export default function MedicoConsultas() {
         convenio:convenios(id, nome)
       `)
       .eq("medico_id", currentUser.medicoId)
-      .order("data_hora", { ascending: false });
+      .order("data_hora", { ascending: false }).order("id").range(de, ate));
+    } catch (err) { error = err; }
 
     if (error) {
       console.error("Error fetching consultas:", error);
+      setConsultationError("Não foi possível carregar todos os atendimentos. Tente novamente.");
     } else {
+      setConsultationError("");
       setConsultas(data || []);
     }
     
@@ -308,11 +329,9 @@ export default function MedicoConsultas() {
 
   const filteredConsultas = useMemo(() => {
     const filtered = consultas.filter((consulta) => {
-      const matchesSearch = 
-        consulta.nome_paciente_consulta?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        consulta.paciente?.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        consulta.dependente?.nome.toLowerCase().includes(searchTerm.toLowerCase());
-      
+      const matchesSearch = matchesPatient({ nome: consulta.dependente?.nome || consulta.nome_paciente_consulta || consulta.paciente?.nome }, searchTerm) || (!!consulta.exame?.nome && matchesPatient({nome:consulta.exame.nome},searchTerm));
+      const matchesService = serviceFilter === "todos" || (consulta.exame_tipo_id ? "exame" : consulta.tipo_servico || "consulta") === serviceFilter;
+
       const matchesStatus = statusFilter === "todos" || consulta.status_consulta === statusFilter;
       const matchesOrigem = origemFilter === "todos" || consulta.origem === origemFilter;
       
@@ -323,7 +342,7 @@ export default function MedicoConsultas() {
         matchesDate = isWithinInterval(consultaDate, { start: dateRange.start, end: dateRange.end });
       }
       
-      return matchesSearch && matchesStatus && matchesOrigem && matchesDate;
+      return matchesSearch && matchesService && matchesStatus && matchesOrigem && matchesDate;
     });
 
     // Ordenar por prioridade de status e depois por data
@@ -348,17 +367,20 @@ export default function MedicoConsultas() {
       // Para status finalizados (concluída, não compareceu, cancelada), ordena por data descendente (mais recentes primeiro)
       return dateB - dateA;
     });
-  }, [consultas, searchTerm, statusFilter, origemFilter, dateRange]);
+  }, [consultas, searchTerm, statusFilter, origemFilter, dateRange, serviceFilter]);
+
+  const groupedConsultas = useMemo(() => groupMedicalVisits(filteredConsultas), [filteredConsultas]);
 
   // Stats based on filtered data
   const stats = useMemo(() => ({
-    confirmadas: filteredConsultas.filter(c => c.status_consulta === "confirmada").length,
-    aguardando: filteredConsultas.filter(c => c.status_consulta === "aguardando_pagamento" || c.status_consulta === "aguardando").length,
-    concluidas: filteredConsultas.filter(c => c.status_consulta === "concluida").length,
-    total: filteredConsultas.length
-  }), [filteredConsultas]);
+    confirmadas: groupedConsultas.filter(g => g.items[0].status_consulta === "confirmada").length,
+    aguardando: groupedConsultas.filter(g => ["aguardando_pagamento","aguardando"].includes(g.items[0].status_consulta)).length,
+    concluidas: groupedConsultas.filter(g => g.items[0].status_consulta === "concluida").length,
+    total: groupedConsultas.length
+  }), [groupedConsultas]);
 
   const handleViewDetails = (consulta: Consulta) => {
+    setInitialTab("paciente");
     setSelectedConsulta(consulta);
     setModalOpen(true);
   };
@@ -385,6 +407,8 @@ export default function MedicoConsultas() {
         </p>
       </div>
 
+      <Button onClick={() => setAvulsoOpen(true)}>Atender avulso</Button>
+      <p className="text-sm text-muted-foreground">A lista abaixo mostra atendimentos. Para buscar um paciente ainda sem consulta, use Atender avulso.</p>
       {/* Filters */}
       <Card className="card-shadow">
         <CardContent className="p-4 space-y-4">
@@ -393,12 +417,13 @@ export default function MedicoConsultas() {
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <Input
-                placeholder="Buscar por nome do paciente..."
+                placeholder="Buscar nos atendimentos por paciente ou exame..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
               />
             </div>
+            <Select value={serviceFilter} onValueChange={setServiceFilter}><SelectTrigger className="w-full sm:w-[180px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todos os serviços</SelectItem><SelectItem value="consulta">Consulta</SelectItem><SelectItem value="exame">Exame</SelectItem><SelectItem value="retorno">Retorno</SelectItem><SelectItem value="procedimento">Procedimento</SelectItem></SelectContent></Select>
             <Select value={periodFilter} onValueChange={(v) => setPeriodFilter(v as PeriodFilter)}>
               <SelectTrigger className="w-full sm:w-[180px]">
                 <CalendarRange className="w-4 h-4 mr-2" />
@@ -537,9 +562,10 @@ export default function MedicoConsultas() {
       </div>
 
       {/* Consultas List */}
+      {consultationError && <div role="alert" className="text-destructive"><p>{consultationError}</p><Button variant="outline" onClick={()=>fetchConsultas(true)}>Tentar novamente</Button></div>}
       <Card className="card-shadow">
         <CardHeader>
-          <CardTitle>Lista de Consultas</CardTitle>
+          <CardTitle>Atendimentos ({groupedConsultas.length}) · {filteredConsultas.length} consulta(s) e exame(s)</CardTitle>
         </CardHeader>
         <CardContent>
           {filteredConsultas.length === 0 ? (
@@ -549,7 +575,9 @@ export default function MedicoConsultas() {
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredConsultas.map((consulta) => (
+              {groupedConsultas.map((group) => <details key={group.key} open={group.items.length === 1} className="rounded-xl border p-2">
+                <summary className={group.items.length === 1 ? "hidden" : "cursor-pointer p-3"}><span className="font-semibold">{group.items[0].nome_paciente_consulta || group.items[0].paciente?.nome || "Paciente"}</span><Badge variant="outline" className="ml-3">{group.items.length} exames no mesmo atendimento</Badge><span className="block mt-1 text-sm text-muted-foreground">{format(parseISO(group.items[0].data_hora), "dd/MM/yyyy HH:mm")} · {group.items.map(item => item.exame?.nome || "Exame").join(" · ")}</span><span className="text-xs text-primary">Abrir exames e prontuário</span></summary>
+                {group.items.map((consulta) => (
                 <div
                   key={consulta.id}
                   className="p-4 bg-muted/50 rounded-xl border border-border/50 hover:border-primary/30 transition-colors"
@@ -619,6 +647,7 @@ export default function MedicoConsultas() {
                           Retorno 30d (R$ 0)
                         </Badge>
                       )}
+                      <Badge variant="outline">{serviceLabel(consulta)}</Badge>
                       <Badge className={statusColors[consulta.status_consulta] || "bg-muted"}>
                         {statusLabels[consulta.status_consulta] || consulta.status_consulta}
                       </Badge>
@@ -676,18 +705,20 @@ export default function MedicoConsultas() {
                     </div>
                   </div>
                 </div>
-              ))}
+              ))}</details>)}
             </div>
           )}
         </CardContent>
       </Card>
 
+      <AtenderAvulsoModal open={avulsoOpen} onOpenChange={setAvulsoOpen} onCreated={async (id) => { await fetchConsultas(false); const {data,error} = await supabase.from("consultas").select("*, paciente:pacientes!consultas_paciente_id_fkey(*), dependente:paciente_dependentes(*), local:locais_atendimento(*)").eq("id",id).eq("medico_id",currentUser!.medicoId!).single(); if(data){setInitialTab("prontuarios");setSelectedConsulta(data as any);setModalOpen(true);}else toast.error("Atendimento iniciado, mas o prontuário não abriu. Localize-o na lista e tente novamente."); }} />
       {/* Details Modal */}
       {selectedConsulta && (
         <ConsultaDetalhesModal
           open={modalOpen}
           onOpenChange={setModalOpen}
           consulta={selectedConsulta}
+          initialTab={initialTab}
           onUpdate={fetchConsultas}
         />
       )}

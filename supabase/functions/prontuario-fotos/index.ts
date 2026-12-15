@@ -54,6 +54,7 @@ export function createPhotoHandler(db: SupabaseClient, projectUrl: string) {
       const form = multipart ? await req.formData() : null;
       const body = form ? Object.fromEntries(form.entries()) : await req.json();
       const action = body.action;
+      if (action === "session-check") return new Response(JSON.stringify({ identity }), { headers });
       if (action === "logout") {
         const { error } = await db.from("prontuario_foto_sessoes").delete().eq("token_hash", await tokenDigest(token));
         check(error);
