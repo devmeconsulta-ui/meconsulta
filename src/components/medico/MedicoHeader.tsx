@@ -4,6 +4,7 @@ import { Cloud, Sun, CloudRain } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useState, useEffect } from "react";
 import { MedicoNotificacoesDropdown } from "./MedicoNotificacoesDropdown";
+import { WorkspaceSwitcher } from "@/components/shared/WorkspaceSwitcher";
 
 interface MedicoHeaderProps {
   medicoData: any;
@@ -55,6 +56,7 @@ export function MedicoHeader({ medicoData, isAtendente }: MedicoHeaderProps) {
         </div>
 
         <div className="flex items-center gap-4">
+          <WorkspaceSwitcher />
           {/* Weather */}
           <div className="hidden md:flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/50">
             {getWeatherIcon()}

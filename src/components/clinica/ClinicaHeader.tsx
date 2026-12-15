@@ -11,6 +11,7 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { LogOut, User, Building2 } from "lucide-react";
 import ClinicaNotificacoesDropdown from "./ClinicaNotificacoesDropdown";
+import { WorkspaceSwitcher } from "@/components/shared/WorkspaceSwitcher";
 
 interface ClinicaHeaderProps {
   clinicaData: any;
@@ -45,6 +46,7 @@ export function ClinicaHeader({ clinicaData }: ClinicaHeaderProps) {
       </div>
 
       <div className="flex items-center gap-2">
+        <WorkspaceSwitcher />
         {/* Sino de Notificações */}
         {clinicaId && (
           <ClinicaNotificacoesDropdown clinicaId={clinicaId} />

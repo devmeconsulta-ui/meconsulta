@@ -133,6 +133,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    try {
+      const profiles = JSON.parse(sessionStorage.getItem("meconsulta_workspaces") || "[]");
+      sessionStorage.removeItem("meconsulta_workspaces");
+      for (const profile of profiles) if(profile.session?.token) void supabase.functions.invoke("prontuario-fotos", {body:{action:"logout"},headers:{"x-photo-session":profile.session.token}}).catch(()=>{});
+    } catch { sessionStorage.removeItem("meconsulta_workspaces"); }
     clearPhotoSession();
     setCurrentUser(null);
     localStorage.removeItem("meconsulta_user");

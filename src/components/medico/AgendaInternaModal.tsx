@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { photoSessionHeaders } from "@/lib/prontuarioFotos";
+import { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -133,6 +134,12 @@ export function AgendaInternaModal({
   
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const searchVersion = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>();
+  const [patientPage, setPatientPage] = useState(0);
+  const [patientCount, setPatientCount] = useState(0);
+  const [patientSearching, setPatientSearching] = useState(false);
+  const [patientSearchError, setPatientSearchError] = useState("");
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [selectedPaciente, setSelectedPaciente] = useState<Paciente | null>(null);
   const [showNewPatient, setShowNewPatient] = useState(false);
@@ -381,19 +388,24 @@ export function AgendaInternaModal({
     setShowNovoConvenio(false);
   }
 
-  async function searchPacientes(term: string) {
-    // Search patients
-    const query = supabase
-      .from("pacientes")
-      .select("id, nome, telefone, cpf")
-      .order("nome");
-
-    if (term) {
-      query.or(`nome.ilike.%${term}%,telefone.ilike.%${term}%,cpf.ilike.%${term}%`);
-    }
-
-    const { data } = await query.limit(10);
-    setPacientes(data || []);
+  async function searchPacientes(term: string, page = 0) {
+    const version = ++searchVersion.current;
+    setPatientSearching(true);setPatientSearchError("");
+    try {
+      if (clinicaId) {
+        const {data,error}=await supabase.functions.invoke("medico-atendimento",{body:{action:"search",clinicaId,search:term,page},headers:photoSessionHeaders()});
+        if(error||data?.error)throw Error(data?.error||"Não foi possível buscar. Entre novamente e tente outra vez.");
+        if(version!==searchVersion.current)return;
+        setPacientes(previous=>page?[...previous,...data.patients]:data.patients);setPatientCount(data.count);setPatientPage(page);
+      } else {
+        const safe=term.replace(/[^\p{L}\p{N}\s]/gu,"").trim();
+        let query=supabase.from("pacientes").select("id,nome,telefone,cpf").order("nome").order("id");
+        if(safe)query=query.or(`nome.ilike.%${safe}%,telefone.ilike.%${safe}%,cpf.ilike.%${safe}%`);
+        const {data,error}=await query.range(page*25,page*25+24);if(error)throw error;
+        if(version!==searchVersion.current)return;setPacientes(previous=>page?[...previous,...data||[]]:data||[]);setPatientPage(page);setPatientCount((page+1)*25+(data?.length===25?1:0));
+      }
+    } catch(error) {if(version===searchVersion.current){setPatientSearchError((error as Error).message);if(!page)setPacientes([]);}}
+    finally {if(version===searchVersion.current)setPatientSearching(false);}
 
     // Also search omni_contatos if clinicaId is available
     if (clinicaId && term && term.length >= 2) {
@@ -410,6 +422,7 @@ export function AgendaInternaModal({
       }
 
       const { data: contatosData } = await contatosQuery.limit(5);
+      if(version!==searchVersion.current)return;
       setOmniContatos(contatosData || []);
     } else {
       setOmniContatos([]);
@@ -418,7 +431,10 @@ export function AgendaInternaModal({
 
   function handleSearchChange(value: string) {
     setSearchTerm(value);
-    searchPacientes(value);
+    ++searchVersion.current;
+    clearTimeout(searchTimer.current);
+    setPacientes([]);setPatientPage(0);
+    searchTimer.current=setTimeout(()=>searchPacientes(value),350);
   }
 
   async function selectContato(contato: OmniContato) {
@@ -867,6 +883,9 @@ export function AgendaInternaModal({
                     />
                   </div>
 
+                  {patientSearching && <p role="status" className="text-xs">Buscando no cadastro da clínica…</p>}
+                  {patientSearchError && <p role="alert" className="text-xs text-destructive">{patientSearchError}</p>}
+                  {!!searchTerm && !patientSearching && !patientSearchError && !pacientes.length && <p className="text-xs text-muted-foreground">Nenhum paciente encontrado. Tente parte do nome, CPF ou telefone. Cadastros em conferência continuam separados.</p>}
                   {pacientes.length > 0 && searchTerm && (
                     <div className="border rounded-lg max-h-32 overflow-y-auto bg-background shadow-lg">
                       {pacientes.map((paciente) => (
@@ -886,6 +905,7 @@ export function AgendaInternaModal({
                     </div>
                   )}
 
+                  {!!searchTerm && pacientes.length < patientCount && <Button type="button" variant="outline" size="sm" disabled={patientSearching} onClick={()=>searchPacientes(searchTerm,patientPage+1)}>Mostrar mais pacientes ({pacientes.length} de {patientCount})</Button>}
                   {/* Contatos do Omnichannel */}
                   {omniContatos.length > 0 && searchTerm && (
                     <div className="border rounded-lg max-h-32 overflow-y-auto bg-background shadow-lg border-primary/30">
