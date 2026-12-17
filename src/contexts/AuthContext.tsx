@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { clearPhotoSession } from "@/lib/prontuarioFotos";
+import { switchedAccountPath } from "@/lib/accountSession";
 
 export interface CurrentUser {
   id: string;
@@ -28,6 +29,16 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    function syncAccount(event: StorageEvent) {
+      if (event.storageArea !== localStorage || (event.key !== "meconsulta_user" && event.key !== null)) return;
+      const destination = switchedAccountPath(currentUser, event.newValue);
+      if (destination) window.location.replace(destination);
+    }
+    window.addEventListener("storage", syncAccount);
+    return () => window.removeEventListener("storage", syncAccount);
+  }, [currentUser]);
 
   useEffect(() => {
     // Check for saved user in localStorage on mount

@@ -6,14 +6,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
+import { medicalRequestError } from "@/lib/accountSession";
 
 type Patient = { id: string; nome: string; cpf: string | null; data_nascimento: string | null };
 async function request(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("medico-atendimento", { body, headers: photoSessionHeaders() });
-  if (error || data?.error) throw new Error(data?.error || "Não foi possível acessar os pacientes. Confira sua sessão e tente novamente.");
+  if (error || data?.error) throw new Error(await medicalRequestError(error, data));
   return data;
 }
 export function AtenderAvulsoModal({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (id: string) => void }) {
+  const { currentUser } = useAuth();
+  const expectedMedicoId = currentUser?.medicoId;
+  const [canStart, setCanStart] = useState(false);
   const [clinics, setClinics] = useState<{id:string;nome:string}[]>([]);
   const [clinic, setClinic] = useState("");
   const [search, setSearch] = useState("");
@@ -25,24 +30,24 @@ export function AtenderAvulsoModal({ open, onOpenChange, onCreated }: { open: bo
   const requestId = useRef("");
   useEffect(() => {
     if (!open) return;
-    requestId.current = crypto.randomUUID(); setSelected(null); setSearch(""); setValue(""); setPage(0); setError("");
+    requestId.current = crypto.randomUUID(); setSelected(null); setSearch(""); setValue(""); setPage(0); setError("");setClinic("");setClinics([]);setPatients([]);setCount(0);setCanStart(false);
     let active = true;
-    request({action:"clinics"}).then(data => { if(active){setClinics(data.clinics);setClinic(data.clinics[0]?.id || "");} }).catch(err => {if(active)setError(err.message);});
+    request({action:"clinics",expectedMedicoId}).then(data => { if(active){if(data.canStartVisit===false){setError("Você está na gestão da clínica. Volte à Área médica para iniciar o atendimento.");return;}setCanStart(true);setClinics(data.clinics);setClinic(data.clinics[0]?.id || "");} }).catch(err => {if(active)setError(err.message);});
     return () => {active=false;};
-  }, [open]);
+  }, [open,expectedMedicoId]);
   useEffect(() => {
-    if (!open || !clinic) return;
+    if (!open || !clinic || !canStart) return;
     let active = true; setLoading(true);setError("");setPatients([]);
-    const timer = setTimeout(() => request({action:"search",clinicaId:clinic,search,page}).then(data => {
+    const timer = setTimeout(() => request({action:"search",clinicaId:clinic,search,page,expectedMedicoId}).then(data => {
       if(active){setPatients(data.patients);setCount(data.count);}
     }).catch(err=>{if(active)setError(err.message);}).finally(()=>{if(active)setLoading(false);}),350);
     return () => {active=false;clearTimeout(timer);};
-  }, [open,clinic,search,page]);
+  }, [open,clinic,search,page,canStart,expectedMedicoId]);
   async function create() {
-    if(!selected || value.trim()==="" || !Number.isFinite(Number(value.replace(",","."))) || Number(value.replace(",","."))<0) return;
+    if(!canStart || !selected || value.trim()==="" || !Number.isFinite(Number(value.replace(",","."))) || Number(value.replace(",","."))<0) return;
     setSaving(true);setError("");
     try {
-      const data=await request({action:"create",requestId:requestId.current,clinicaId:clinic,patientId:selected.id,value:Number(value.replace(",","."))});
+      const data=await request({action:"create",requestId:requestId.current,clinicaId:clinic,patientId:selected.id,value:Number(value.replace(",",".")),expectedMedicoId});
       toast.success("Atendimento avulso iniciado. Pagamento permanece pendente.");onOpenChange(false);onCreated(data.consultaId);
     } catch(err){setError((err as Error).message);} finally {setSaving(false);}
   }

@@ -1,0 +1,14 @@
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import ts from 'typescript';
+const source=await fs.readFile(new URL('../src/lib/accountSession.ts',import.meta.url),'utf8');
+const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
+const {switchedAccountPath,medicalRequestError}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+const doctor={id:'doctor',tipo:'medico'},clinic={id:'owner',tipo:'clinica'};
+test('switching accounts in another tab takes the old medical view to the active clinic profile',()=>{assert.equal(switchedAccountPath(doctor,JSON.stringify(clinic)),'/clinica');assert.equal(switchedAccountPath(clinic,JSON.stringify(doctor)),'/medico');});
+test('logout and invalid saved identity cannot leave an old medical view active',()=>{assert.equal(switchedAccountPath(doctor,null),'/entrar');assert.equal(switchedAccountPath(doctor,'invalid'),'/entrar');assert.equal(switchedAccountPath(doctor,'{}'),'/entrar');});
+test('same-account metadata updates do not reload the page or lose a draft',()=>{assert.equal(switchedAccountPath(doctor,JSON.stringify({...doctor,nome:'Nome atualizado'})),null);});
+test('clinic employees retain their restricted destination after another-tab sign-in',()=>{assert.equal(switchedAccountPath(doctor,JSON.stringify({id:'staff',tipo:'clinica',isClinicaUser:true,papel:'atendente',permissoes:['chat']})),'/atendente');});
+test('the server permission message is shown even for a failed Edge Function response',async()=>{const response=new Response(JSON.stringify({error:'Acesse a Área médica para iniciar o atendimento.'}),{status:403});assert.equal(await medicalRequestError({context:response}),'Acesse a Área médica para iniciar o atendimento.');assert.equal(response.bodyUsed,false);});
+test('gateway failures distinguish expired sessions from forbidden profiles',async()=>{assert.match(await medicalRequestError({context:new Response('',{status:401})}),/sessão expirou/);assert.match(await medicalRequestError({context:new Response('Forbidden',{status:403})}),/Área médica/);assert.match(await medicalRequestError(null,{error:'Confira o valor.'}),/Confira o valor/);});
