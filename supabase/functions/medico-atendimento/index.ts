@@ -19,6 +19,7 @@ export function createMedicalVisitHandler(db:any,identify=identityFor){return as
   const identity=await identify(db,req.headers.get("x-photo-session")||"");
   if(!identity.medicoId&&!identity.clinicaId)return respond({},403);
   const raw=await req.text();if(raw.length>5000)return respond({},413);const body=JSON.parse(raw);
+  if(body.expectedMedicoId && body.expectedMedicoId!==identity.medicoId)return respond({error:"Seu perfil mudou em outra aba. Atualize a página e acesse a Área médica para iniciar o atendimento."},409);
   let clinics:any[]=[];
   if(identity.medicoId){
    const {data:links,error:le}=await db.from("clinicas_medicos").select("clinica_id,clinica:clinicas(nome_fantasia)").eq("medico_id",identity.medicoId).eq("ativo",true);check(le);
@@ -30,7 +31,7 @@ export function createMedicalVisitHandler(db:any,identify=identityFor){return as
    }
    clinics=[{id:identity.clinicaId,nome:"Clínica"}];
   }
-  if(body.action==="clinics")return respond({clinics});
+  if(body.action==="clinics")return respond({clinics,canStartVisit:!!identity.medicoId&&identity.source==="usuarios"});
   if(!uuid.test(String(body.clinicaId||""))||!clinics.some((c:any)=>c.id===body.clinicaId))return respond({error:"Clínica não autorizada."},403);
   const clinic=body.clinicaId;
   async function belongs(patientId:string){
@@ -51,7 +52,7 @@ export function createMedicalVisitHandler(db:any,identify=identityFor){return as
    return respond({patients:matches.slice(page*25,page*25+25),count:matches.length});
   }
   if(body.action!=="create")return respond({},400);
-  if(!identity.medicoId||identity.source!=="usuarios")return respond({},403);
+  if(!identity.medicoId||identity.source!=="usuarios")return respond({error:"Acesse a Área médica com seu perfil de médico para iniciar o atendimento."},403);
   if(!uuid.test(String(body.patientId||""))||!uuid.test(String(body.requestId||""))||typeof body.value!=="number"||!Number.isFinite(body.value)||body.value<0||body.value>1000000)return respond({error:"Confira o paciente e o valor informado."},400);
   if(!await belongs(body.patientId))return respond({error:"Paciente não pertence ao cadastro liberado desta clínica."},403);
   const {data:prior,error:priorError}=await db.from("consultas").select("id,medico_id,paciente_id,clinica_id").eq("id",body.requestId).maybeSingle();check(priorError);
