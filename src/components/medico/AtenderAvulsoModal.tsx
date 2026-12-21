@@ -15,7 +15,7 @@ async function request(body: Record<string, unknown>) {
   if (error || data?.error) throw new Error(await medicalRequestError(error, data));
   return data;
 }
-export function AtenderAvulsoModal({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (id: string) => void }) {
+export function AtenderAvulsoModal({ open, onOpenChange, onCreated, initialClinicId="" }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (id: string) => void; initialClinicId?: string }) {
   const { currentUser } = useAuth();
   const expectedMedicoId = currentUser?.medicoId;
   const [canStart, setCanStart] = useState(false);
@@ -32,9 +32,9 @@ export function AtenderAvulsoModal({ open, onOpenChange, onCreated }: { open: bo
     if (!open) return;
     requestId.current = crypto.randomUUID(); setSelected(null); setSearch(""); setValue(""); setPage(0); setError("");setClinic("");setClinics([]);setPatients([]);setCount(0);setCanStart(false);
     let active = true;
-    request({action:"clinics",expectedMedicoId}).then(data => { if(active){if(data.canStartVisit===false){setError("Você está na gestão da clínica. Volte à Área médica para iniciar o atendimento.");return;}setCanStart(true);setClinics(data.clinics);setClinic(data.clinics[0]?.id || "");} }).catch(err => {if(active)setError(err.message);});
+    request({action:"clinics",expectedMedicoId}).then(data => { if(active){if(data.canStartVisit===false){setError("Você está na gestão da clínica. Volte à Área médica para iniciar o atendimento.");return;}if(initialClinicId&&!data.clinics.some((c:{id:string})=>c.id===initialClinicId)){setError("Seu perfil médico não está vinculado à clínica de origem. Confira o perfil conectado.");return;}setCanStart(true);setClinics(data.clinics);setClinic(initialClinicId||data.clinics[0]?.id || "");} }).catch(err => {if(active)setError(err.message);});
     return () => {active=false;};
-  }, [open,expectedMedicoId]);
+  }, [open,expectedMedicoId,initialClinicId]);
   useEffect(() => {
     if (!open || !clinic || !canStart) return;
     let active = true; setLoading(true);setError("");setPatients([]);

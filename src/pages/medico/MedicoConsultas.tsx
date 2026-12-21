@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -218,7 +219,17 @@ export default function MedicoConsultas() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [consultaToEdit, setConsultaToEdit] = useState<Consulta | null>(null);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [avulsoClinic] = useState(() => searchParams.get("atender")==="avulso" ? searchParams.get("clinica")||"" : "");
   const [avulsoOpen, setAvulsoOpen] = useState(false);
+  useEffect(() => {
+    if (searchParams.get("atender") !== "avulso") return;
+    setAvulsoOpen(true);
+    const remaining = new URLSearchParams(searchParams);
+    remaining.delete("atender");
+    remaining.delete("clinica");
+    setSearchParams(remaining, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [initialTab, setInitialTab] = useState("paciente");
   const [consultationError, setConsultationError] = useState("");
   const [serviceFilter, setServiceFilter] = useState("todos");
@@ -711,7 +722,7 @@ export default function MedicoConsultas() {
         </CardContent>
       </Card>
 
-      <AtenderAvulsoModal open={avulsoOpen} onOpenChange={setAvulsoOpen} onCreated={async (id) => { await fetchConsultas(false); const {data,error} = await supabase.from("consultas").select("*, paciente:pacientes!consultas_paciente_id_fkey(*), dependente:paciente_dependentes(*), local:locais_atendimento(*)").eq("id",id).eq("medico_id",currentUser!.medicoId!).single(); if(data){setInitialTab("prontuarios");setSelectedConsulta(data as any);setModalOpen(true);}else toast.error("Atendimento iniciado, mas o prontuário não abriu. Localize-o na lista e tente novamente."); }} />
+      <AtenderAvulsoModal initialClinicId={avulsoClinic} open={avulsoOpen} onOpenChange={setAvulsoOpen} onCreated={async (id) => { await fetchConsultas(false); const {data,error} = await supabase.from("consultas").select("*, paciente:pacientes!consultas_paciente_id_fkey(*), dependente:paciente_dependentes(*), local:locais_atendimento(*)").eq("id",id).eq("medico_id",currentUser!.medicoId!).single(); if(data){setInitialTab("prontuarios");setSelectedConsulta(data as any);setModalOpen(true);}else toast.error("Atendimento iniciado, mas o prontuário não abriu. Localize-o na lista e tente novamente."); }} />
       {/* Details Modal */}
       {selectedConsulta && (
         <ConsultaDetalhesModal

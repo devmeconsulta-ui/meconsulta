@@ -1,7 +1,16 @@
 import { supabase } from "@/integrations/supabase/client";
 import { documentDigits, normalizePatientName, normalizePatientPhone, samePatientIdentity, type PatientIdentity } from "@/lib/patientIdentity";
+import { photoSessionHeaders } from "@/lib/prontuarioFotos";
+import { medicalRequestError } from "@/lib/accountSession";
 
-export async function findExistingPatient(identity: PatientIdentity) {
+export async function findExistingPatient(identity: PatientIdentity, clinicaId?: string) {
+  const headers=photoSessionHeaders();
+  if(!headers["x-photo-session"])throw new Error("Entre novamente para conferir o cadastro do paciente antes de agendar.");
+  if(clinicaId){
+    const {data,error}=await supabase.functions.invoke("medico-atendimento",{body:{action:"match",clinicaId,patientIdentity:identity},headers});
+    if(error||data?.error)throw new Error(await medicalRequestError(error,data));
+    return data.patient;
+  }
   const fields = "id, nome, telefone, cpf, data_nascimento, endereco, bairro, cidade, estado, created_at, usuario_id";
   const candidates = new Map<string, any>();
   const cpf = documentDigits(identity.cpf);

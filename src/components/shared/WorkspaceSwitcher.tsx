@@ -11,17 +11,18 @@ const KEY="meconsulta_workspaces";
 type Profile={user:CurrentUser;session:PhotoSession};
 function profiles():Profile[]{try{return JSON.parse(sessionStorage.getItem(KEY)||"[]");}catch{return [];}}
 function remember(profile:Profile){sessionStorage.setItem(KEY,JSON.stringify([...profiles().filter(p=>p.user.id!==profile.user.id),profile]));}
-export function WorkspaceSwitcher(){
+export function WorkspaceSwitcher({ startVisit=false }: { startVisit?: boolean }){
  const {currentUser}=useAuth();
  const [open,setOpen]=useState(false),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  if(!currentUser||currentUser.isClinicaUser||!["medico","clinica"].includes(currentUser.tipo))return null;
+ if(startVisit&&currentUser.tipo!=="clinica")return null;
  const target=currentUser.tipo==="medico"?"clinica":"medico";
  const alternative=profiles().find(p=>p.user.tipo===target&&Date.parse(p.session.expiresAt)>Date.now());
  function activate(profile:Profile){
   const previous=JSON.parse(localStorage.getItem("meconsulta_photo_session")||"null");
   if(previous?.token)remember({user:currentUser!,session:previous});
   remember(profile);savePhotoSession(profile.session);localStorage.setItem("meconsulta_user",JSON.stringify(profile.user));
-  window.location.assign(target==="clinica"?"/clinica":"/medico");
+  window.location.assign(target==="clinica"?"/clinica":startVisit?`/medico/consultas?atender=avulso&clinica=${encodeURIComponent(currentUser!.clinicaId||"")}`:"/medico");
  }
  async function switchProfile(){
   setBusy(true);setError("");
@@ -48,5 +49,5 @@ export function WorkspaceSwitcher(){
    const {photoSession,...account}=user;setPassword("");activate({user:account,session:photoSession});
   }catch(err){setError((err as Error).message);setPassword("");}finally{setBusy(false);}
  }
- return <><Button variant="outline" size="sm" disabled={busy} onClick={switchProfile}>{target==="clinica"?"Gestão da clínica":"Área médica"}</Button><Dialog open={open} onOpenChange={v=>{if(!busy){setOpen(v);setPassword("");}}}><DialogContent><DialogHeader><DialogTitle>{target==="clinica"?"Acessar gestão da clínica":"Acessar área médica"}</DialogTitle><DialogDescription>Conecte sua conta existente para alternar entre os dois perfis neste navegador. As senhas não são salvas. Cada perfil mantém suas próprias permissões.</DialogDescription></DialogHeader><form onSubmit={connect} className="space-y-3"><Label htmlFor="workspace-email">E-mail do outro perfil</Label><Input id="workspace-email" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/><Label htmlFor="workspace-password">Senha</Label><Input id="workspace-password" type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<Button disabled={busy} type="submit">{busy?"Validando…":"Conectar e acessar"}</Button></form></DialogContent></Dialog></>;
+ return <><Button variant="outline" size="sm" disabled={busy} onClick={switchProfile}>{startVisit?"Atender avulso":target==="clinica"?"Gestão da clínica":"Área médica"}</Button><Dialog open={open} onOpenChange={v=>{if(!busy){setOpen(v);setPassword("");}}}><DialogContent><DialogHeader><DialogTitle>{target==="clinica"?"Acessar gestão da clínica":"Acessar área médica"}</DialogTitle><DialogDescription>{startVisit?"Entre com seu perfil de médico para abrir um atendimento avulso. Depois, use Gestão da clínica para retornar.":"Conecte sua conta existente para alternar entre os dois perfis neste navegador."} As senhas não são salvas. Cada perfil mantém suas próprias permissões.</DialogDescription></DialogHeader><form onSubmit={connect} className="space-y-3"><Label htmlFor="workspace-email">E-mail do outro perfil</Label><Input id="workspace-email" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/><Label htmlFor="workspace-password">Senha</Label><Input id="workspace-password" type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<Button disabled={busy} type="submit">{busy?"Validando…":"Conectar e acessar"}</Button></form></DialogContent></Dialog></>;
 }

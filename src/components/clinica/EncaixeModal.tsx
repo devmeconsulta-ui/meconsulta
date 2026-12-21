@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -27,6 +27,8 @@ import { cn } from "@/lib/utils";
 import { maskPhone, maskCPF } from "@/lib/maskUtils";
 import { useAuth } from "@/contexts/AuthContext";
 import { findExistingPatient } from "@/lib/findExistingPatient";
+import { photoSessionHeaders } from "@/lib/prontuarioFotos";
+import { medicalRequestError } from "@/lib/accountSession";
 
 interface EncaixeModalProps {
   open: boolean;
@@ -46,6 +48,7 @@ export function EncaixeModal({
   onSuccess,
 }: EncaixeModalProps) {
   const { currentUser } = useAuth();
+  const searchVersion = useRef(0);
   const [loading, setLoading] = useState(false);
   const [searchPaciente, setSearchPaciente] = useState("");
   const [pacientesBusca, setPacientesBusca] = useState<any[]>([]);
@@ -80,20 +83,21 @@ export function EncaixeModal({
     : [];
 
   async function searchPacientes(query: string) {
+    const version = ++searchVersion.current;
     if (query.length < 2) {
       setPacientesBusca([]);
+      setSearchLoading(false);
       return;
     }
 
     setSearchLoading(true);
-    const { data } = await supabase
-      .from("pacientes")
-      .select("id, nome, telefone, cpf")
-      .or(`nome.ilike.%${query}%,cpf.ilike.%${query}%`)
-      .limit(5);
-
-    setPacientesBusca(data || []);
-    setSearchLoading(false);
+    try {
+      const {data,error}=await supabase.functions.invoke("medico-atendimento",{body:{action:"search",clinicaId,search:query},headers:photoSessionHeaders()});
+      if(error||data?.error)throw new Error(await medicalRequestError(error,data));
+      if(version===searchVersion.current)setPacientesBusca(data.patients||[]);
+    } catch(error) {
+      if(version===searchVersion.current){setPacientesBusca([]);toast.error((error as Error).message);}
+    } finally { if(version===searchVersion.current)setSearchLoading(false); }
   }
 
   function selectPaciente(paciente: any) {
@@ -206,7 +210,7 @@ export function EncaixeModal({
       // Create paciente if new
       let pacienteId = form.pacienteId || null;
       if (isNewPaciente && !pacienteId) {
-        const existing = await findExistingPatient({ nome: form.pacienteNome, telefone: form.pacienteTelefone, cpf: form.pacienteCpf });
+        const existing = await findExistingPatient({ nome: form.pacienteNome, telefone: form.pacienteTelefone, cpf: form.pacienteCpf },clinicaId);
         pacienteId = existing?.id || null;
       }
       if (isNewPaciente && !pacienteId) {

@@ -9,8 +9,17 @@ async function allPages(build: (from:number,to:number)=>any){
  for(let from=0;;from+=500){const {data,error}=await build(from,from+499);check(error);rows.push(...data||[]);if((data||[]).length<500)break;}
  return rows;
 }
-function normalize(s:unknown){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();}
+function normalize(s:unknown){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
 export function matchesPatient(p:any,search:string){const term=normalize(search),digits=term.replace(/\D/g,"");if(digits.length>=3&&!/[a-z]/.test(term))return[p.cpf,p.telefone].some(v=>String(v||"").replace(/\D/g,"").includes(digits));return term.split(/\s+/).every(part=>normalize(p.nome).includes(part));}
+export function matchesPatientIdentity(a:any,b:any){
+ const digits=(v:any)=>String(v||"").replace(/\D/g,"");
+ const phone=(v:any)=>{const d=digits(v);return d.length>11&&d.startsWith("55")?d.slice(2):d;};
+ if(!normalize(a.nome)||normalize(a.nome)!==normalize(b.nome))return false;
+ const ca=digits(a.cpf),cb=digits(b.cpf);
+ if(ca&&cb&&ca!==cb)return false;
+ if(a.data_nascimento&&b.data_nascimento&&a.data_nascimento.slice(0,10)!==b.data_nascimento.slice(0,10))return false;
+ return ca.length===11&&!/^(\d)\1+$/.test(ca)&&ca===cb || phone(a.telefone).length>=10&&phone(a.telefone)===phone(b.telefone);
+}
 export function createMedicalVisitHandler(db:any,identify=identityFor){return async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
  if(req.method!=="POST")return new Response("{}",{status:405,headers});
@@ -40,14 +49,23 @@ export function createMedicalVisitHandler(db:any,identify=identityFor){return as
    if(!batches?.length)return false;
    const {data:legacy,error:pe}=await db.from("importacao_legado_pacientes").select("paciente_id").in("lote_id",batches.map((b:any)=>b.id)).eq("paciente_id",patientId).neq("identidade_status","revisar").limit(1);check(pe);return !!legacy?.length;
   }
-  if(body.action==="search"){
+  if(body.action==="search"||body.action==="match"){
    const page=Number(body.page||0);if(!Number.isInteger(page)||page<0||page>100000)return respond({},400);
    const visits=await allPages((from,to)=>db.from("consultas").select("id,paciente_id").eq("clinica_id",clinic).not("paciente_id","is",null).order("id").range(from,to));
    const {data:batches,error:be}=await db.from("importacao_legado_lotes").select("id").eq("clinica_id",clinic).eq("status","publicado");check(be);
    const legacy=batches?.length?await allPages((from,to)=>db.from("importacao_legado_pacientes").select("lote_id,origem_id,paciente_id").in("lote_id",batches.map((b:any)=>b.id)).not("paciente_id","is",null).neq("identidade_status","revisar").order("lote_id").order("origem_id").range(from,to)):[];
    const ids=[...new Set([...visits,...legacy].map(p=>p.paciente_id).filter(Boolean))];
    const patients:any[]=[];
-   for(let i=0;i<ids.length;i+=1000){const chunks=[];for(let j=i;j<Math.min(i+1000,ids.length);j+=200)chunks.push(ids.slice(j,j+200));const results=await Promise.all(chunks.map(chunk=>db.from("pacientes").select("id,nome,cpf,telefone,data_nascimento").in("id",chunk)));for(const {data,error} of results){check(error);patients.push(...data||[]);}}
+   for(let i=0;i<ids.length;i+=1000){const chunks=[];for(let j=i;j<Math.min(i+1000,ids.length);j+=200)chunks.push(ids.slice(j,j+200));const results=await Promise.all(chunks.map(chunk=>db.from("pacientes").select("id,nome,cpf,telefone,data_nascimento,endereco,bairro,cidade,estado,usuario_id,created_at").in("id",chunk)));for(const {data,error} of results){check(error);patients.push(...data||[]);}}
+   if(body.action==="match"){
+    const identity=body.patientIdentity;if(!identity||typeof identity.nome!=="string"||identity.nome.length>200)return respond({},400);
+    const matches=patients.filter(p=>matchesPatientIdentity(p,identity)).sort((a,b)=>Number(!!b.usuario_id)-Number(!!a.usuario_id)||(a.created_at||"").localeCompare(b.created_at||"")||a.id.localeCompare(b.id));
+    if(matches.length)return respond({patient:matches[0]});
+    const cpf=String(identity.cpf||"").replace(/\D/g,"");
+    const conflicting=patients.some(p=>cpf.length===11&&!/^(\d)\1+$/.test(cpf)&&String(p.cpf||"").replace(/\D/g,"")===cpf || normalize(p.nome)===normalize(identity.nome)&&String(p.telefone||"").replace(/\D/g,"").length>=10&&String(p.telefone||"").replace(/\D/g,"")===String(identity.telefone||"").replace(/\D/g,""));
+    if(conflicting)return respond({error:"Há um cadastro com identificação divergente. Confira o paciente existente antes de agendar."},409);
+    return respond({patient:null});
+   }
    const matches=patients.filter(p=>matchesPatient(p,String(body.search||"").slice(0,100))).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")||a.id.localeCompare(b.id));
    return respond({patients:matches.slice(page*25,page*25+25),count:matches.length});
   }
