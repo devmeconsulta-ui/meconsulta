@@ -123,3 +123,13 @@ test('physician cannot open financial document through clinical history',async()
  const response=await createLegacyHandler(doctorDb(),physician)(request({action:'detail',patientId:group,consultaId:visit,loteId:batch,table:'contas_receber',sourceId:'1'}));
  assert.equal(response.status,400);
 });
+
+test('clinical history filter returns documents without appointments or financial entries',async()=>{
+ const db=doctorDb();
+ const response=await createLegacyHandler(db,physician)(request({action:'events',patientId:group,consultaId:visit,recordType:'clinical'}));
+ assert.equal(response.status,200);
+ const tables=db.calls.find(c=>c.table==='importacao_legado_registros'&&c.method==='in'&&c.args[0]==='tabela').args[1];
+ assert.ok(tables.includes('prontuarios_paciente'));assert.ok(!tables.includes('agendamentos'));assert.ok(!tables.includes('contas_receber'));
+ const denied=await createLegacyHandler(doctorDb(),physician)(request({action:'detail',patientId:group,consultaId:visit,loteId:batch,recordType:'clinical',table:'agendamentos',sourceId:'1'}));
+ assert.equal(denied.status,400);
+});

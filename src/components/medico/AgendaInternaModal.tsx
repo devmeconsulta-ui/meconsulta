@@ -449,7 +449,7 @@ export function AgendaInternaModal({
         setOmniContatos([]);
         return;
       }
-      const existing = await findExistingPatient({ nome: contato.nome, telefone: contato.telefone, cpf: contato.documento });
+      const existing = await findExistingPatient({ nome: contato.nome, telefone: contato.telefone, cpf: contato.documento },clinicaId);
       if (existing) { selectPaciente(existing); setOmniContatos([]); return; }
     } catch {
       toast.error("Não foi possível conferir o cadastro existente. Tente novamente antes de agendar.");
@@ -579,7 +579,7 @@ export function AgendaInternaModal({
 
       if (!pacienteId) {
         const existing = await findExistingPatient({ nome: formData.nome, telefone: formData.telefone,
-          cpf: useCpf ? formData.cpf : null, data_nascimento: formData.dataNascimento || null });
+          cpf: useCpf ? formData.cpf : null, data_nascimento: formData.dataNascimento || null },clinicaId);
         pacienteId = existing?.id;
       }
 

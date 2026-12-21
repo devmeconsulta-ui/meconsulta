@@ -1,3 +1,4 @@
+import { formatPatientDate, patientAge } from "@/lib/patientDates";
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -471,18 +472,7 @@ export default function ConsultaDetalhesModal({
   const condicoes = historico.filter(h => h.tipo === "condicao");
   const medicamentos = historico.filter(h => h.tipo === "medicamento");
 
-  const calcularIdade = (dataNascimento: string | null) => {
-    if (!dataNascimento) return null;
-    const hoje = new Date();
-    const nascimento = new Date(dataNascimento);
-    let idade = hoje.getFullYear() - nascimento.getFullYear();
-    const m = hoje.getMonth() - nascimento.getMonth();
-    if (m < 0 || (m === 0 && hoje.getDate() < nascimento.getDate())) {
-      idade--;
-    }
-    return idade;
-  };
-
+  const calcularIdade = patientAge;
   const formatCPF = (cpf: string | null) => {
     if (!cpf) return "Não informado";
     // Mask CPF: show only last 3 digits
@@ -592,7 +582,7 @@ export default function ConsultaDetalhesModal({
                       <Label className="text-muted-foreground text-xs">Data de Nascimento</Label>
                       <p className="font-medium">
                         {consulta.paciente?.data_nascimento 
-                          ? `${format(new Date(consulta.paciente.data_nascimento), "dd/MM/yyyy")} (${calcularIdade(consulta.paciente.data_nascimento)} anos)`
+                          ? `${formatPatientDate(consulta.paciente.data_nascimento)} (${calcularIdade(consulta.paciente.data_nascimento)} anos)`
                           : "Não informado"}
                       </p>
                     </div>

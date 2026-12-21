@@ -4,7 +4,7 @@ import test from 'node:test';
 import ts from 'typescript';
 async function load(path,strip=false){let source=await fs.readFile(new URL('../'+path,import.meta.url),'utf8');if(strip)source=source.replace(/^import .*from .*;\r?\n/gm,'');const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});return import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));}
 const {groupMedicalVisits,matchesPatient,serviceLabel}=await load('src/lib/medicalVisits.ts');
-const {createMedicalVisitHandler}=await load('supabase/functions/medico-atendimento/index.ts',true);
+const {createMedicalVisitHandler,matchesPatientIdentity}=await load('supabase/functions/medico-atendimento/index.ts',true);
 const clinic='12345678-1234-4234-8234-123456789abc',patient='22345678-1234-4234-8234-123456789abc',doctor='32345678-1234-4234-8234-123456789abc',requestId='42345678-1234-4234-8234-123456789abc';
 const exam={id:'1',paciente_id:patient,medico_id:doctor,clinica_id:clinic,local_id:'local',agenda_slot_id:'slot',data_hora:'2026-12-15T12:00:00Z',tipo_servico:'exame',status_consulta:'aguardando',origem:'interna'};
 test('multiple exams share a display group without modifying financial or clinical records',()=>{const input=[{...exam,valor_consulta:100},{...exam,id:'2',valor_consulta:200}];const before=structuredClone(input);const groups=groupMedicalVisits(input);assert.equal(groups.length,1);assert.deepEqual(groups[0].items,input);assert.deepEqual(input,before);});
@@ -27,3 +27,27 @@ test('an ongoing consultation is reopened without adding another charge',async()
 test('a stale medical screen using the clinic session is rejected before listing patients or creating a visit',async()=>{const database=db(standard);const owner=async()=>({clinicaId:clinic,source:'usuarios',tipo:'clinica'});for(const action of ['clinics','search','create']){const response=await createMedicalVisitHandler(database,owner)(req({action,clinicaId:clinic,patientId:patient,requestId,value:0,expectedMedicoId:doctor}));assert.equal(response.status,409);assert.match((await response.json()).error,/perfil mudou em outra aba/);}assert.equal(database.calls.length,0);});
 test('clinic session declares that it cannot initiate a medical visit and gives a clear create denial',async()=>{const database=db(standard);const owner=async()=>({clinicaId:clinic,source:'usuarios',tipo:'clinica'});const response=await createMedicalVisitHandler(database,owner)(req({action:'clinics'}));assert.equal(response.status,200);assert.equal((await response.json()).canStartVisit,false);const denied=await createMedicalVisitHandler(database,owner)(req({action:'create',clinicaId:clinic,patientId:patient,requestId,value:0}));assert.equal(denied.status,403);assert.match((await denied.json()).error,/Área médica/);assert.ok(!database.calls.some(c=>c.method==='insert'));});
 test('valid doctor session starts a zero-fee visit without marking a payment as received',async()=>{const database=db(standard);const response=await createMedicalVisitHandler(database,identity)(req({action:'create',clinicaId:clinic,patientId:patient,requestId,value:0,expectedMedicoId:doctor}));assert.equal(response.status,200);const row=database.calls.find(c=>c.method==='insert').args[0];assert.equal(row.valor_consulta,0);assert.equal(row.valor_medico,0);assert.equal(row.status_pagamento,'pendente');assert.ok(!('data_pagamento' in row));});
+
+test('server identity matching normalizes spaces and country codes but blocks conflicting birth dates and CPF',()=>{
+ const a={nome:' Maria   Alvares ',cpf:'12345678901',telefone:'+55 (38) 99999-1111',data_nascimento:'1990-01-01'};
+ assert.equal(matchesPatientIdentity(a,{...a,nome:'MARIA ÁLVARES',telefone:'38999991111'}),true);
+ assert.equal(matchesPatientIdentity(a,{...a,cpf:'12345678902'}),false);
+ assert.equal(matchesPatientIdentity(a,{...a,data_nascimento:'1991-01-01'}),false);
+ assert.equal(matchesPatientIdentity(a,{nome:'Ana Alvares',telefone:a.telefone}),false);
+});
+test('clinic-scoped matching reuses imported patients without writing another patient',async()=>{
+ const row={id:patient,nome:'José Ádemar',cpf:'12345678901',telefone:'38999991111',created_at:'2026-01-01'};
+ const database=db((t,o)=>t==='pacientes'?{data:[row]}:standard(t,o));
+ const response=await createMedicalVisitHandler(database,identity)(req({action:'match',clinicaId:clinic,patientIdentity:{nome:'JOSE ADEMAR',cpf:'123.456.789-01'}}));
+ assert.equal(response.status,200);assert.equal((await response.json()).patient.id,patient);
+ assert.ok(database.calls.some(c=>c.table==='consultas'&&c.method==='eq'&&c.args[0]==='clinica_id'&&c.args[1]===clinic));
+ assert.ok(!database.calls.some(c=>c.method==='insert'));
+});
+test('matching requires a live session and does not silently create a conflicting identity',async()=>{
+ const database=db((t,o)=>t==='pacientes'?{data:[{id:patient,nome:'José Ádemar',cpf:'12345678901',data_nascimento:'1990-01-01'}]}:standard(t,o));
+ const body={action:'match',clinicaId:clinic,patientIdentity:{nome:'José Ádemar',cpf:'12345678901',data_nascimento:'1991-01-01'}};
+ assert.equal((await createMedicalVisitHandler(database,async()=>{throw{status:401};})(req(body))).status,401);
+ assert.equal(database.calls.length,0);
+ assert.equal((await createMedicalVisitHandler(database,identity)(req(body))).status,409);
+ assert.ok(!database.calls.some(c=>c.method==='insert'));
+});

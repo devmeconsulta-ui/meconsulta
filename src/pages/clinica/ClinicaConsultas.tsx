@@ -48,6 +48,7 @@ import { ConsultaDetalhesModal } from "@/components/clinica/ConsultaDetalhesModa
 import { EditarConsultaModal } from "@/components/shared/EditarConsultaModal";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { WorkspaceSwitcher } from "@/components/shared/WorkspaceSwitcher";
 
 // Componente para mostrar tempo (restante ou de espera)
 function TempoEspera({ dataHora }: { dataHora: string }) {
@@ -447,6 +448,7 @@ export default function ClinicaConsultas() {
         </div>
 
         <div className="flex items-center gap-2">
+          <WorkspaceSwitcher startVisit />
           <Select value={periodFilter === "custom" ? "custom" : periodFilter} onValueChange={handlePeriodChange}>
             <SelectTrigger className="w-[200px]">
               <div className="flex items-center gap-2">

@@ -1,3 +1,4 @@
+import { formatPatientDate } from "@/lib/patientDates";
 import { useState, useEffect } from "react";
 import {
   Dialog,
@@ -326,7 +327,7 @@ export function PacienteDetalhesModal({
                 ) : (
                   <p className="text-sm">
                     {formData.data_nascimento
-                      ? new Date(formData.data_nascimento).toLocaleDateString("pt-BR")
+                      ? formatPatientDate(formData.data_nascimento)
                       : "Não informado"}
                   </p>
                 )}
