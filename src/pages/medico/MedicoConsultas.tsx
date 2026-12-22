@@ -37,6 +37,7 @@ import { EditarConsultaModal } from "@/components/shared/EditarConsultaModal";
 import { groupMedicalVisits, matchesPatient, serviceLabel } from "@/lib/medicalVisits";
 import { carregarPaginas } from "@/lib/dashboardFinance";
 import { AtenderAvulsoModal } from "@/components/medico/AtenderAvulsoModal";
+import { MedicalPatientSearch } from "@/components/medico/MedicalPatientSearch";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -419,7 +420,7 @@ export default function MedicoConsultas() {
       </div>
 
       <Button onClick={() => setAvulsoOpen(true)}>Atender avulso</Button>
-      <p className="text-sm text-muted-foreground">A lista abaixo mostra atendimentos. Para buscar um paciente ainda sem consulta, use Atender avulso.</p>
+      <p className="text-sm text-muted-foreground">Busque pacientes para consultar o prontuário, mesmo sem atendimento agendado. Para iniciar uma consulta nova, use Atender avulso.</p>
       {/* Filters */}
       <Card className="card-shadow">
         <CardContent className="p-4 space-y-4">
@@ -428,7 +429,7 @@ export default function MedicoConsultas() {
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <Input
-                placeholder="Buscar nos atendimentos por paciente ou exame..."
+                placeholder="Buscar paciente por nome, CPF ou telefone; ou exame nos atendimentos..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
@@ -513,6 +514,7 @@ export default function MedicoConsultas() {
         </CardContent>
       </Card>
 
+      <MedicalPatientSearch key={currentUser?.medicoId} search={searchTerm} />
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="card-shadow">
@@ -582,7 +584,7 @@ export default function MedicoConsultas() {
           {filteredConsultas.length === 0 ? (
             <div className="text-center py-12">
               <Calendar className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <p className="text-muted-foreground">Nenhuma consulta encontrada</p>
+              <p className="text-muted-foreground">Nenhum atendimento corresponde aos filtros. Ao buscar um paciente, confira também o cadastro da clínica acima.</p>
             </div>
           ) : (
             <div className="space-y-4">

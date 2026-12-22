@@ -8,7 +8,7 @@ import { legacyRequest, legacyDate, legacyTitles, type LegacyEvent } from "@/lib
 import { legacyClinicalContent } from "@/lib/legacyDocument";
 
 const names: Record<string,string> = {conteudo:"Conteúdo clínico",profissional_origem:"Profissional de origem",procedimento:"Procedimento",tipo_repasse_origem:"Tipo de repasse na origem",valor_repasse_origem:"Repasse na origem",obs:"Observações",queixa_principal:"Queixa principal",h_m_a:"História da doença atual",h_p:"História pessoal",h_f:"História familiar",hipotese_diagnostica:"Hipótese diagnóstica",conduta:"Conduta",exame_fisico:"Exame físico",cid:"CID",receituario:"Receituário",impressao:"Versão de impressão",status:"Situação na origem",data:"Data",valor_total:"Valor original",valor_pago:"Valor pago na origem",valor_parcela:"Valor da parcela",valor_atual:"Valor original",desconto:"Desconto",descricao:"Descrição",forma_pagamento:"Forma de pagamento na origem",data_pago:"Data de pagamento na origem",data_vencimento:"Vencimento",qtd_procedimento:"Quantidade",num_parcela:"Parcela",carteirinha:"Carteirinha",validade:"Validade"};
-function SafeValue({ value }: { value: unknown }) {
+export function SafeValue({ value }: { value: unknown }) {
   if (Array.isArray(value)) return <div className="space-y-3">{value.map((item,index)=><SafeValue key={index} value={item}/>)}</div>;
   if (typeof value !== "string") return <pre className="whitespace-pre-wrap break-words text-sm">{JSON.stringify(value,null,2)}</pre>;
   if (!/<[a-z][\s\S]*>/i.test(value)) return <p className="whitespace-pre-wrap break-words text-sm">{value}</p>;
@@ -36,11 +36,12 @@ function Details({ event, scope }: { event: LegacyEvent; scope: Record<string,st
     {emf.map((m,i)=><a key={i} className="block text-sm text-primary underline" href={m[0]} download={`imagem-original-${i+1}.emf`}>Baixar imagem original EMF (sem prévia no navegador)</a>)}
   </div>;
 }
-export function LegacyPatientHistory({ patientId,groupId,consultaId }: { patientId?: string; groupId?: string; consultaId?: string }) {
+export function LegacyPatientHistory({ patientId,groupId,consultaId,clinicaId,expectedMedicoId }: { patientId?: string; groupId?: string; consultaId?: string; clinicaId?: string; expectedMedicoId?: string }) {
   const [page,setPage]=useState(0),[selected,setSelected]=useState<LegacyEvent|null>(null);
   const [recordType,setRecordType]=useState("clinical");
   const scope: Record<string,string>=patientId?{patientId}:{groupId:groupId!};
   if(consultaId)scope.consultaId=consultaId;
+  if(clinicaId){scope.clinicaId=clinicaId;scope.access="clinic-patient";scope.expectedMedicoId=expectedMedicoId||"";}
   scope.recordType=recordType;
   const {data,isLoading,error}=useQuery({queryKey:["legacy-events",scope,page],queryFn:()=>legacyRequest<{events:LegacyEvent[];count:number;profiles?:{sourceId:string;data:Record<string,unknown>}[]}>({action:"events",...scope,page})});
   if(isLoading)return <p className="py-6 text-sm">Carregando histórico importado…</p>;

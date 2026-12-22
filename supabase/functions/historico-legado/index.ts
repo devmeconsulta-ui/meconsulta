@@ -27,6 +27,19 @@ export function createLegacyHandler(db: any, identify = identityFor) {
    const body = JSON.parse(raw);
    let clinicaId = identity.clinicaId;
    if(identity.medicoId) {
+    if(body.access==="clinic-patient"){
+     if(!["events","detail"].includes(body.action)||!uuid.test(String(body.clinicaId||""))||!uuid.test(String(body.patientId||""))||body.expectedMedicoId!==identity.medicoId)return new Response("{}",{status:403,headers});
+     const {data:link,error:linkError}=await db.from("clinicas_medicos").select("id").eq("clinica_id",body.clinicaId).eq("medico_id",identity.medicoId).eq("ativo",true).maybeSingle();check(linkError);
+     if(!link)return new Response("{}",{status:403,headers});
+     const {data:visits,error:visitError}=await db.from("consultas").select("id").eq("clinica_id",body.clinicaId).eq("paciente_id",body.patientId).limit(1);check(visitError);
+     if(!visits?.length){
+      const {data:batches,error:batchError}=await db.from("importacao_legado_lotes").select("id").eq("clinica_id",body.clinicaId).eq("status","publicado");check(batchError);
+      if(!batches?.length)return new Response("{}",{status:403,headers});
+      const {data:patients,error:patientError}=await db.from("importacao_legado_pacientes").select("paciente_id").in("lote_id",batches.map((b:any)=>b.id)).eq("paciente_id",body.patientId).neq("identidade_status","revisar").limit(1);check(patientError);
+      if(!patients?.length)return new Response("{}",{status:403,headers});
+     }
+     clinicaId=body.clinicaId;
+    }else{
     // A physician can read only the patient and clinic of their own consultation.
     if(!["events","detail"].includes(body.action)||!uuid.test(String(body.consultaId||""))||!uuid.test(String(body.patientId||""))) return new Response("{}",{status:403,headers});
     const {data:consulta,error:ce}=await db.from("consultas").select("paciente_id,dependente_id,clinica_id,local:locais_atendimento(clinica_id)").eq("id",body.consultaId).eq("medico_id",identity.medicoId).eq("paciente_id",body.patientId).maybeSingle();check(ce);
@@ -35,6 +48,7 @@ export function createLegacyHandler(db: any, identify = identityFor) {
     if(!clinicaId) return new Response("{}",{status:403,headers});
     const {data:vinculo,error:ve}=await db.from("clinicas_medicos").select("id").eq("clinica_id",clinicaId).eq("medico_id",identity.medicoId).eq("ativo",true).maybeSingle();check(ve);
     if(!vinculo) return new Response("{}",{status:403,headers});
+    }
    }
    if(!clinicaId) return new Response("{}",{status:403,headers});
    let canFinance = identity.source === "usuarios" && !identity.medicoId;
@@ -61,6 +75,7 @@ export function createLegacyHandler(db: any, identify = identityFor) {
    if(uuid.test(String(body.patientId||""))) pq=pq.eq("paciente_id",body.patientId);
    else if(uuid.test(String(body.groupId||""))) pq=pq.eq("grupo_id",body.groupId);
    else return new Response("{}",{status:400,headers});
+   if(identity.medicoId&&body.access==="clinic-patient")pq=pq.neq("identidade_status","revisar");
    const {data:people,error:pe}=await pq;check(pe);
    if(!people?.length) return new Response(JSON.stringify({events:[],count:0}),{headers});
    const groups=[...new Set(people.map((p:any)=>p.grupo_id))];

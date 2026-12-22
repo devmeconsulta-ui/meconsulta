@@ -51,3 +51,35 @@ test('matching requires a live session and does not silently create a conflictin
  assert.equal((await createMedicalVisitHandler(database,identity)(req(body))).status,409);
  assert.ok(!database.calls.some(c=>c.method==='insert'));
 });
+
+test('doctor reads an imported patient without creating a consultation, scoped by active clinic and author',async()=>{
+ const database=db((table,ops)=>{
+  if(table==='consultas')return{data:[]};
+  if(table==='importacao_legado_lotes')return{data:[{id:'published'}]};
+  if(table==='importacao_legado_pacientes')return{data:[{paciente_id:patient}]};
+  if(table==='anamneses'||table==='prontuario_livre')return{data:[]};
+  return standard(table,ops);
+ });
+ const response=await createMedicalVisitHandler(database,identity)(req({action:'record',clinicaId:clinic,patientId:patient,expectedMedicoId:doctor}));
+ assert.equal(response.status,200);
+ assert.deepEqual((await response.json()).anamneses,[]);
+ for(const table of ['anamneses','prontuario_livre']){
+  assert.ok(database.calls.some(c=>c.table===table&&c.method==='eq'&&c.args[0]==='medico_id'&&c.args[1]===doctor));
+  assert.ok(database.calls.some(c=>c.table===table&&c.method==='eq'&&c.args[0]==='paciente_id'&&c.args[1]===patient));
+ }
+ assert.ok(!database.calls.some(c=>c.method==='insert'));
+});
+test('patient dossier rejects inactive clinic, unrelated patient, staff and switched medical identity',async()=>{
+ const body={action:'record',clinicaId:clinic,patientId:patient,expectedMedicoId:doctor};
+ for(const resolve of [
+  (t,o)=>t==='clinicas_medicos'?{data:[]}:standard(t,o),
+  (t,o)=>['consultas','importacao_legado_lotes'].includes(t)?{data:[]}:standard(t,o),
+ ]){
+  const database=db(resolve);assert.equal((await createMedicalVisitHandler(database,identity)(req(body))).status,403);
+  assert.ok(!database.calls.some(c=>c.table==='anamneses'||c.table==='prontuario_livre'));
+ }
+ const database=db(standard);
+ assert.equal((await createMedicalVisitHandler(database,async()=>({source:'usuarios',clinicaId:clinic}))(req({...body,expectedMedicoId:undefined}))).status,403);
+ assert.equal((await createMedicalVisitHandler(database,identity)(req({...body,expectedMedicoId:patient}))).status,409);
+ assert.ok(!database.calls.some(c=>c.table==='anamneses'||c.table==='prontuario_livre'));
+});
