@@ -15,7 +15,7 @@ const {createLegacyHandler}=await compile('supabase/functions/historico-legado/i
 const clinic='3ed777fd-e92c-493d-ad28-1352af533146',batch='7bd29c2a-49e5-833f-bd1c-b02ce1222e35',group='12345678-1234-4234-8234-123456789abc';
 function database(resolve){
  const calls=[];
- return {calls,from(table){const ops=[];const q={};for(const method of ['select','eq','gt','in','ilike','order','range','upsert'])q[method]=(...args)=>{ops.push([method,...args]);calls.push({table,method,args});return q;};q.then=(ok,fail)=>Promise.resolve(resolve(table,ops)).then(ok,fail);q.maybeSingle=()=>Promise.resolve(resolve(table,ops));q.single=q.maybeSingle;return q;}};
+ return {calls,from(table){const ops=[];const q={};for(const method of ['select','eq','neq','limit','gt','in','ilike','order','range','upsert'])q[method]=(...args)=>{ops.push([method,...args]);calls.push({table,method,args});return q;};q.then=(ok,fail)=>Promise.resolve(resolve(table,ops)).then(ok,fail);q.maybeSingle=()=>Promise.resolve(resolve(table,ops));q.single=q.maybeSingle;return q;}};
 }
 const request=(body,token)=>new Request('https://example.test',{method:'POST',headers:token?{'x-import-token':token}:{},body:JSON.stringify(body)});
 test('bulk import rejects missing and invalid capabilities before writing',async()=>{
@@ -132,4 +132,29 @@ test('clinical history filter returns documents without appointments or financia
  assert.ok(tables.includes('prontuarios_paciente'));assert.ok(!tables.includes('agendamentos'));assert.ok(!tables.includes('contas_receber'));
  const denied=await createLegacyHandler(doctorDb(),physician)(request({action:'detail',patientId:group,consultaId:visit,loteId:batch,recordType:'clinical',table:'agendamentos',sourceId:'1'}));
  assert.equal(denied.status,400);
+});
+
+function registryDb({linked=true,belongs=true}={}){return database((table,ops)=>{
+ if(table==='clinicas_medicos')return{data:linked?{id:'active'}:null};
+ if(table==='consultas')return{data:[]};
+ if(table==='importacao_legado_lotes')return{data:[{id:batch}]};
+ if(table==='importacao_legado_pacientes')return{data:belongs?[{grupo_id:group,origem_id:'source',paciente_id:group}]:[]};
+ return{data:[],count:0};
+});}
+const registryRequest={action:'events',access:'clinic-patient',clinicaId:clinic,patientId:group,expectedMedicoId:doctor,recordType:'clinical'};
+test('doctor reads old documents of an activated patient without inventing an appointment',async()=>{
+ const db=registryDb();const response=await createLegacyHandler(db,physician)(request(registryRequest));
+ assert.equal(response.status,200);
+ assert.ok(db.calls.some(c=>c.table==='clinicas_medicos'&&c.method==='eq'&&c.args[0]==='medico_id'&&c.args[1]===doctor));
+ assert.ok(db.calls.some(c=>c.table==='importacao_legado_pacientes'&&c.method==='neq'&&c.args[0]==='identidade_status'&&c.args[1]==='revisar'));
+ assert.ok(!db.calls.some(c=>c.method==='upsert'));
+});
+test('registry history access blocks foreign patients, inactive links, groups and switched profiles',async()=>{
+ for(const options of [{linked:false},{belongs:false}]){
+  const db=registryDb(options);assert.equal((await createLegacyHandler(db,physician)(request(registryRequest))).status,403);
+  assert.ok(!db.calls.some(c=>c.table==='importacao_legado_registros'));
+ }
+ for(const body of [{...registryRequest,patientId:undefined,groupId:group},{...registryRequest,expectedMedicoId:group},{...registryRequest,action:'patients'}]){
+  const db=registryDb();assert.equal((await createLegacyHandler(db,physician)(request(body))).status,403);assert.equal(db.calls.length,0);
+ }
 });

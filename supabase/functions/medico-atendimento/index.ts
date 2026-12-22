@@ -69,6 +69,16 @@ export function createMedicalVisitHandler(db:any,identify=identityFor){return as
    const matches=patients.filter(p=>matchesPatient(p,String(body.search||"").slice(0,100))).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")||a.id.localeCompare(b.id));
    return respond({patients:matches.slice(page*25,page*25+25),count:matches.length});
   }
+  if(body.action==="record"){
+   if(!identity.medicoId||identity.source!=="usuarios")return respond({},403);
+   if(!uuid.test(String(body.patientId||"")))return respond({},400);
+   if(!await belongs(body.patientId))return respond({},403);
+   const {data:patient,error:pe}=await db.from("pacientes").select("id,nome,data_nascimento,cidade,estado,bairro").eq("id",body.patientId).single();check(pe);
+   // Keep the same author restrictions as the medical consultation editor.
+   const anamneses=await allPages((from,to)=>db.from("anamneses").select("id,created_at,queixa_principal,historia_doenca_atual,antecedentes_pessoais,antecedentes_familiares,exame_fisico,hipotese_diagnostica,conduta,observacoes").eq("paciente_id",body.patientId).eq("medico_id",identity.medicoId).order("created_at",{ascending:false}).order("id").range(from,to));
+   const free=await allPages((from,to)=>db.from("prontuario_livre").select("id,created_at,conteudo").eq("paciente_id",body.patientId).eq("medico_id",identity.medicoId).order("created_at",{ascending:false}).order("id").range(from,to));
+   return respond({patient,anamneses,free});
+  }
   if(body.action!=="create")return respond({},400);
   if(!identity.medicoId||identity.source!=="usuarios")return respond({error:"Acesse a Área médica com seu perfil de médico para iniciar o atendimento."},403);
   if(!uuid.test(String(body.patientId||""))||!uuid.test(String(body.requestId||""))||typeof body.value!=="number"||!Number.isFinite(body.value)||body.value<0||body.value>1000000)return respond({error:"Confira o paciente e o valor informado."},400);
